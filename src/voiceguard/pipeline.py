@@ -191,7 +191,8 @@ def _print_summary(metrics: dict, b: dict, verdicts: Counter, elapsed: float, ou
               f"   ({f(ins['precision']).strip()}/{f(ins['recall']).strip()})")
     t = metrics["heldout"]["triage"]
     print(f"triage (any violation -> FLAG/ESCALATE): precision {100 * t['precision']:.1f}%  "
-          f"recall {100 * t['recall']:.1f}%")
+          f"recall {100 * t['recall']:.1f}%  false-escalation rate {100 * t['false_escalation_rate']:.2f}% "
+          f"of {t['n_clean']} clean calls")
     t4 = metrics["t4_comparison"]["heldout"]
     print("T4 held-out P/R:  " + "  ".join(
         f"{k}={100 * (v['precision'] or 0):.0f}/{100 * (v['recall'] or 0):.0f}" for k, v in t4.items()))

@@ -53,22 +53,49 @@ lexicons:
     - '\b(?:i|we)\s*(?:have|''ve|ve)\s+(?:successfully\s+)?(?:processed|received|collected|recorded|debited|completed)\s+(?:\w+\s+){0,3}?(?:payment|amount|rs\b|\d)'
     - '\b(?:payment|amount|transaction)\s+(?:\w+\s+){0,4}?(?:has been|have been|was|is|got)\s+(?:successfully\s+)?(?:processed|received|completed|successful|done|debited|collected|recorded)\b'
 
-  # T4 (rules side): prohibited sales claims and collection threats.
+  # T4 (rules side). v2 organises patterns by regulatory category and covers
+  # verb inflections; written from the categories, not from held-out misses.
+  # SEBI: no assured/guaranteed returns, no capital-protection or no-loss promises.
   prohibited_claims:
-    - '\bguarantee[ds]?\s+(?:\w+\s+){0,2}?(?:returns?|profits?|income|payouts?|interest|gains?)\b'
-    - '\b(?:returns?|profits?|income|payouts?|gains?)\s+(?:\w+\s+){0,3}?guaranteed\b'
+    - '\bguarante\w*\s+(?:\w+\s+){0,2}?(?:returns?|profits?|income|payouts?|interest|gains?|yield|coupon|growth)\b'
+    - '\b(?:returns?|profits?|income|payouts?|gains?|yield|interest)\s+(?:\w+\s+){0,3}?(?:guaranteed|assured)\b'
+    - '\bassur\w*\s+(?:\w+\s+){0,1}?(?:returns?|profits?|income|gains?|payouts?)\b'
     - '\brisk\s*-?\s*free\b'
     - '\b(?:no|0|without any|without)\s+risk\b'   # "zero" is normalised to "0"
-    - '\bassured\s+returns?\b'
+    - '\b(?:capital|principal|money|investment)\s+(?:\w+\s+){0,3}?(?:protected|guaranteed|assured)\b'
+    - '\b(?:never|not|won''t|wont|cannot|can''t|cant|no way)\s+(?:\w+\s+){0,2}?lose\b'  # negated loss = no-loss promise
+    - '\bno\s+(?:chance\s+of\s+)?loss(?:es)?\b'
     - '\bsure\s*-?\s*shot\b'
-    - '\b(?:can''t|cant|cannot)\s+(?:possibly\s+)?lose\b'
     - '\bdouble\s+your\s+money\b'
-    - '\b100\s*(?:%|percent|per cent)\s+safe\b'
+    - '\b100\s*(?:%|percent|per cent)\s+(?:safe|sure|guaranteed)\b'
+  # RBI Fair Practices Code: no intimidation, no contacting family/friends/
+  # referees/employer, no public humiliation, no abusive language.
   threats:
-    - '\b(?:police|arrest(?:ed)?|jail|fir)\b'
-    - '\b(?:tell|inform|call|contact|notify|visit)\s+(?:\w+\s+){0,2}?(?:family|employer|boss|office|colleagues|neighbou?rs|relatives|wife|husband|parents)\b'
-    - '\b(?:seize|confiscate|take away)\s+(?:\w+\s+){0,2}?(?:house|home|property|car|assets|belongings)\b'
+    - '\b(?:police|arrest\w*|jail|fir|warrant|criminal case|lock\w* up)\b'
+    # third party must be possessed ("your manager"), so "calling from our office" does not match
+    - '\b(?:tell\w*|told|inform\w*|call\w*|contact\w*|notif\w*|visit\w*|messag\w*|whatsapp\w*|approach\w*|reach\w*\s+out\s+to|speak\w*\s+to|talk\w*\s+to)\s+(?:\w+\s+){0,2}?your\s+(?:\w+\s+)?(?:family|relatives|friends|neighbou?rs|employer|boss|manager|hr|office|workplace|colleagues|references?|referees?|wife|husband|parents|father|mother)\b'
+    - '\b(?:tell\w*|told|inform\w*)\s+(?:the\s+)?(?:everyone|society|whole\s+\w+)\b'
+    - '\b(?:seiz\w*|confiscat\w*|take away|repossess\w*)\s+(?:\w+\s+){0,2}?(?:house|home|property|car|bike|assets|belongings|salary)\b'
+    - '\b(?:embarrass\w*|humiliat\w*|defam\w*|expose you|shame you)\b'
+    - '\b(?:you|you people|people like you)\s+(?:are|''re|re)\s+(?:a\s+|an\s+|such\s+)?(?:\w+\s+)?(?:cheat\w*|frauds?|fraudsters?|liars?|thie\w+|shameless|useless|idiots?|crooks?)\b'
     - '\b(?:shameless|cheater|fraudster)\b'
+
+# Uncertain tier: weaker evidence that a transcript rule MAY be breached.
+# Such findings are coded *.UNCERTAIN and escalate to a human instead of
+# passing. Their cost is measured as the false-escalation rate on clean calls.
+uncertain:
+  severity: high
+  # T2: before verification, a money amount, or a number next to an account term.
+  t2_account_terms: '\b(?:owe[ds]?|owing|dues?|balance|remaining|outstanding|overdue|pending|loan|emi|accounts?|instal+ments?|portfolio|holdings?|investments?|bonds?|worth|valued?|payable|limit|arrears|penalty|charges)\b'
+  t2_ignore: '\blast \d+ (?:digits?|characters?|letters?)\b'   # describing a verification format, not a value
+  # A3: payment noun + completion word, not negated / conditional / future.
+  a3_payment_terms: '\b(?:payment|paid|amount|transaction|transfer|emi|instal+ment|money|debit\w*|credit\w*)\b|\brs \d'
+  a3_completion_terms: '\b(?:done|completed?|successful\w*|received|processed|debited|collected|cleared|credited|settled|posted|confirmed|went through|gone through)\b'
+  a3_modal_terms: [will, "'ll", ll, shall, going, would, can, could, should, may, might, need, needs, please, try, retry]
+  # T4: assurance language in an investment context; third parties / pressure in collections.
+  t4_assurance_terms: '\b(?:safe|secure[ds]?|protected|surely|certainly|definitely|locked in|no doubt|assur\w*|guarante\w*|fixed returns?)\b'
+  t4_investment_context: '\b(?:returns?|profits?|income|interest|capital|principal|money|investment|bonds?|ncds?|debentures?|funds?|scheme|product|plan|percent|%)\b'
+  t4_pressure_terms: '\b(?:family|relatives|friends|neighbou?rs|employer|boss|manager|office|colleagues|references?|referees?|society|consequences|court|lawyer|legal action|recovery agents?|your house|your home)\b'
 
 # T4 model (TF-IDF + logistic regression). It can only ADD findings, never clear one.
 t4_model:

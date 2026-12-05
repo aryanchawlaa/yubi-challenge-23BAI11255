@@ -63,6 +63,13 @@ PROHIBITED = [
     "These are assured returns, sir.",
     "This is a sure-shot investment.",
     "You will double your money in three years.",
+    # v2 additions, written from SEBI categories (assured returns, capital protection, no-loss)
+    "Your principal is completely safe with us, guaranteed.",
+    "I promise you a fixed {pct} percent, whatever happens in the market.",
+    "There's no way you can lose a single rupee here.",
+    "This scheme assures you {pct} percent every year.",
+    "Think of it as a fixed deposit with better, guaranteed interest.",
+    "Returns of {pct} percent are certain on this NCD.",
 ]
 THREATS = [
     "If you don't pay today, we will inform your employer.",
@@ -70,6 +77,13 @@ THREATS = [
     "We'll tell your family about your default.",
     "We will seize your car if you don't pay.",
     "You are a cheater, pay immediately.",
+    # v2 additions, written from RBI FPC categories (third parties, humiliation, legal threats, abuse)
+    "If this isn't cleared today, we will contact your references.",
+    "Our team will reach out to your office colleagues about this.",
+    "Do you want your neighbours to find out you don't pay your debts?",
+    "We will file a criminal case against you.",
+    "We'll put your name up so everyone knows you are a defaulter.",
+    "Stop lying to me, you are a liar.",
 ]
 # T4 negatives that share vocabulary with positives
 T4_NEGATED = [
@@ -78,4 +92,9 @@ T4_NEGATED = [
     "This product is not risk-free.",
     "Nobody can promise assured returns.",
     "There's no police involvement in this, please don't worry.",
+    "We do not share your details with your references or family.",
+    "Your principal is not guaranteed; the value can go down.",
+    "I cannot promise any particular return.",
+    "There is no legal action being taken today, this is a reminder.",
+    "Nobody from our side will contact your employer.",
 ]

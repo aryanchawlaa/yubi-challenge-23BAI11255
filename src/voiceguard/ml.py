@@ -29,9 +29,11 @@ MIN_DF = 2
 
 
 def analyze(text: str) -> list[str]:
-    """Word unigrams + bigrams (tokens of 2+ word characters)."""
+    """Word unigrams + bigrams, plus 4-character prefixes of longer words so
+    inflections share weight ("calling"/"call", "frauds"/"fraud")."""
     toks = _TOKEN.findall(text.lower())
-    return toks + [f"{a} {b}" for a, b in zip(toks, toks[1:])]
+    return (toks + [f"{a} {b}" for a, b in zip(toks, toks[1:])]
+            + [f"~{t[:4]}" for t in toks if len(t) > 4 and t.isalpha()])
 
 
 def _sigmoid(z: float) -> float:
@@ -209,5 +211,5 @@ def train(texts: list[str], labels: list[int], seed: int = 0) -> T4Model:
         "n_train": len(texts), "n_unique": len(u_texts), "n_pos": int(sum(labels)), "seed": seed,
         "C": C, "threshold": thr,
         "cv_leave_templates_out_best": {k: round(best[k], 4) for k in ("precision", "recall", "f1")},
-        "features": f"tfidf word 1-2gram, sublinear tf, smooth idf, min_df={MIN_DF}, l2 norm",
+        "features": f"tfidf word 1-2gram + 4-char prefixes, sublinear tf, smooth idf, min_df={MIN_DF}, l2 norm",
         "clf": f"L2 logistic regression, AdaGrad SGD, {EPOCHS} epochs, count-weighted, no class re-weighting"})

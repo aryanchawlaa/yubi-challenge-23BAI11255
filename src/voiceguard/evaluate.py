@@ -47,16 +47,37 @@ def evaluate(results: Iterable[CallResult], labels: Iterable[dict],
             fn += gold and not pred
         per_rule[rid] = {**prf(tp, fp, fn), "kind": RULES[rid]["kind"], "support": tp + fn}
 
+        # Split by evidence tier: strong findings vs *.UNCERTAIN (escalate-for-review).
+        tiers = {}
+        for tier in ("strong", "uncertain"):
+            ttp = tfp = 0
+            for lab in labels:
+                fs = [f for f in by_id[lab["call_id"]].findings if f.rule_id == rid
+                      and (source is None or f.source == source)]
+                strong = any("UNCERTAIN" not in f.code for f in fs)
+                hit = strong if tier == "strong" else (bool(fs) and not strong)
+                ttp += hit and rid in lab["rules"]
+                tfp += hit and rid not in lab["rules"]
+            tiers[tier] = {"tp": ttp, "fp": tfp, "precision": ttp / (ttp + tfp) if ttp + tfp else None}
+        per_rule[rid]["tiers"] = tiers
+
     # Call-level triage: does the call get routed to a human when it should?
     tp = fp = fn = tn = 0
+    clean = escalated_clean = 0
     for lab in labels:
-        flagged = by_id[lab["call_id"]].verdict != Verdict.PASS
+        verdict = by_id[lab["call_id"]].verdict
+        flagged = verdict != Verdict.PASS
         bad = bool(lab["rules"])
         tp += flagged and bad
         fp += flagged and not bad
         fn += bad and not flagged
         tn += not bad and not flagged
-    triage = {**prf(tp, fp, fn), "tn": tn, "false_positive_rate": fp / (fp + tn) if fp + tn else None}
+        clean += not bad
+        escalated_clean += (not bad) and verdict == Verdict.ESCALATE
+    triage = {**prf(tp, fp, fn), "tn": tn, "false_positive_rate": fp / (fp + tn) if fp + tn else None,
+              # share of violation-free calls sent to a human as ESCALATE
+              "false_escalation_rate": escalated_clean / clean if clean else None,
+              "false_escalation_ci95": wilson(escalated_clean, clean), "n_clean": clean}
     return {"n_calls": len(labels), "per_rule": per_rule, "triage": triage}
 
 

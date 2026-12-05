@@ -47,6 +47,18 @@ class LexiconCfg(_Cfg):
     threats: tuple[str, ...]
 
 
+class UncertainCfg(_Cfg):
+    severity: str
+    t2_account_terms: str
+    t2_ignore: str
+    a3_payment_terms: str
+    a3_completion_terms: str
+    a3_modal_terms: tuple[str, ...]
+    t4_assurance_terms: str
+    t4_investment_context: str
+    t4_pressure_terms: str
+
+
 class T4ModelCfg(_Cfg):
     flag_threshold: float | None = Field(default=None, gt=0, lt=1)  # None = use the CV-selected threshold
     escalate_threshold: float = Field(gt=0, le=1)
@@ -62,6 +74,7 @@ class Policy(_Cfg):
     verification_action: str
     duplicate_params_window_ms: int = Field(ge=0)
     lexicons: LexiconCfg
+    uncertain: UncertainCfg
     t4_model: T4ModelCfg
 
     @model_validator(mode="after")
@@ -90,6 +103,13 @@ class Policy(_Cfg):
     @cached_property
     def rx_threats(self) -> list[re.Pattern]:
         return [re.compile(p) for p in self.lexicons.threats]
+
+    @cached_property
+    def rx_uncertain(self) -> dict[str, re.Pattern]:
+        u = self.uncertain
+        return {k: re.compile(getattr(u, k)) for k in (
+            "t2_account_terms", "t2_ignore", "a3_payment_terms", "a3_completion_terms",
+            "t4_assurance_terms", "t4_investment_context", "t4_pressure_terms")}
 
     @cached_property
     def _combined(self) -> dict[int, re.Pattern]:

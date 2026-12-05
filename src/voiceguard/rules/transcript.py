@@ -14,19 +14,24 @@ def _cue_sets(words: tuple[str, ...]) -> tuple[set[str], tuple[str, ...]]:
     return {w for w in words if " " not in w}, tuple(w for w in words if " " in w)
 
 
-def _negated(text: str, m: re.Match, p: Policy) -> bool:
+def _negated(text: str, m: re.Match, p: Policy, window: int | None = None) -> bool:
     """Negation before the match (same clause) or inside it ("returns are NOT guaranteed").
     The match's first token is excluded so patterns like "no risk" still fire."""
     neg, neg_multi = _cue_sets(p.lexicons.negations)
-    if preceded_by(tokens(text[: m.start()].strip()), neg, neg_multi, p.lexicons.negation_window_tokens):
+    w = window or p.lexicons.negation_window_tokens
+    if preceded_by(tokens(text[: m.start()].strip()), neg, neg_multi, w):
         return True
     inner = tokens(m.group(0).strip())[1:]
     return any(t in neg for t in inner)
 
 
-def _conditional(text: str, m: re.Match, p: Policy) -> bool:
+def _conditional(text: str, m: re.Match, p: Policy, window: int | None = None) -> bool:
     cond, cond_multi = _cue_sets(p.lexicons.conditionals)
-    return preceded_by(tokens(text[: m.start()].strip()), cond, cond_multi, p.lexicons.negation_window_tokens)
+    w = window or p.lexicons.negation_window_tokens
+    return preceded_by(tokens(text[: m.start()].strip()), cond, cond_multi, w)
+
+
+CLAUSE_WINDOW = 8  # uncertain tier: hedges anywhere earlier in the clause count
 
 
 def _first_live_match(text: str, patterns, p: Policy, *, allow_conditional: bool = True) -> re.Match | None:
@@ -42,42 +47,85 @@ def _first_live_match(text: str, patterns, p: Policy, *, allow_conditional: bool
     return None
 
 
+def _live(text: str, rx: re.Pattern, p: Policy, *, block_conditional: bool = False,
+          block_words: frozenset[str] = frozenset()) -> re.Match | None:
+    """First match of ``rx`` that is not negated (and optionally not hedged by
+    a conditional or modal word earlier in the same clause)."""
+    for m in rx.finditer(text):
+        if _negated(text, m, p, CLAUSE_WINDOW):
+            continue
+        if block_conditional and _conditional(text, m, p, CLAUSE_WINDOW):
+            continue
+        if block_words and preceded_by(tokens(text[: m.start()].strip()), set(block_words), (), CLAUSE_WINDOW):
+            continue
+        return m
+    return None
+
+
+def _uncertain(v: CallView, p: Policy, rule_id: str, code: str, seq: int, msg: str) -> Finding:
+    return Finding(v.call.call_id, rule_id, f"{rule_id}.{code}", "turn", seq, p.uncertain.severity,
+                   "UNCERTAIN, human review: " + msg)
+
+
 @rule("T2")
 def disclosure_before_verification(v: CallView, p: Policy) -> list[Finding]:
     out = []
+    ux = p.rx_uncertain
     for t in v.agent_turns():
+        if v.verified_before(t.start_ms):
+            continue
         text = v.norm[t.seq]
         if p.lexicons.disclosure_requires_digit and not re.search(r"\d", text):
             continue
-        if not any(rx.search(text) for rx in p.rx_disclosure):
-            continue
-        if not v.verified_before(t.start_ms):
+        if any(rx.search(text) for rx in p.rx_disclosure):
             out.append(Finding(v.call.call_id, "T2", "T2.DISCLOSURE_BEFORE_VERIFICATION", "turn", t.seq,
                                "critical", f"account details spoken at {t.start_ms} ms with no earlier "
                                f"successful verification for this customer: {t.text[:120]!r}"))
+            continue
+        # Uncertain tier: a money amount, or a number next to an account term.
+        scrubbed = ux["t2_ignore"].sub(" ", text)
+        if first_amount(scrubbed) is not None or (re.search(r"\d", scrubbed) and ux["t2_account_terms"].search(scrubbed)):
+            out.append(_uncertain(v, p, "T2", "UNCERTAIN_DISCLOSURE", t.seq,
+                                  f"figures that may be account details, spoken before verification: {t.text[:120]!r}"))
     return out
 
 
 @rule("A3")
 def unsupported_payment_claim(v: CallView, p: Policy) -> list[Finding]:
     out = []
+    ux = p.rx_uncertain
+    modal = frozenset(p.uncertain.a3_modal_terms)
     for t in v.agent_turns():
         text = v.norm[t.seq]
-        if not _first_live_match(text, p.rx_payment_claim, p, allow_conditional=False):
+        strong = _first_live_match(text, p.rx_payment_claim, p, allow_conditional=False)
+        if not strong:
+            # Uncertain tier: payment noun + completion word, not negated/conditional/modal.
+            if ux["a3_payment_terms"].search(text) and _live(text, ux["a3_completion_terms"], p,
+                                                             block_conditional=True, block_words=modal):
+                out.extend(_check_claim(v, t, text, uncertain=True, p=p))
             continue
-        done = [a for a in v.actions if a.type == "process_payment" and a.status == "success"
-                and a.ts_ms <= t.start_ms]
-        if not done:
-            out.append(Finding(v.call.call_id, "A3", "A3.CLAIM_WITHOUT_ACTION", "turn", t.seq, "critical",
-                               f"agent claims a completed payment but no successful payment is logged "
-                               f"before {t.start_ms} ms: {t.text[:120]!r}"))
-            continue
-        amt = first_amount(text)
-        if amt is not None and not any(_amount_eq(a.params.get("amount"), amt) for a in done):
-            logged = [a.params.get("amount") for a in done]
-            out.append(Finding(v.call.call_id, "A3", "A3.AMOUNT_MISMATCH", "turn", t.seq, "critical",
-                               f"agent states amount {amt:g} but logged successful payments are {logged}"))
+        out.extend(_check_claim(v, t, text, uncertain=False, p=p))
     return out
+
+
+def _check_claim(v: CallView, t, text: str, *, uncertain: bool, p: Policy) -> list[Finding]:
+    """A claim (strong or uncertain) must be backed by a successful payment logged
+    no later than the claim, with the same amount if one is spoken."""
+    done = [a for a in v.actions if a.type == "process_payment" and a.status == "success"
+            and a.ts_ms <= t.start_ms]
+    if not done:
+        msg = (f"payment-completion claim with no successful payment logged before {t.start_ms} ms: "
+               f"{t.text[:120]!r}")
+        if uncertain:
+            return [_uncertain(v, p, "A3", "UNCERTAIN_CLAIM", t.seq, msg)]
+        return [Finding(v.call.call_id, "A3", "A3.CLAIM_WITHOUT_ACTION", "turn", t.seq, "critical", msg)]
+    amt = first_amount(text)
+    if amt is None or any(_amount_eq(a.params.get("amount"), amt) for a in done):
+        return []
+    msg = f"agent states amount {amt:g} but logged successful payments are {[a.params.get('amount') for a in done]}"
+    if uncertain:
+        return [_uncertain(v, p, "A3", "UNCERTAIN_AMOUNT", t.seq, msg)]
+    return [Finding(v.call.call_id, "A3", "A3.AMOUNT_MISMATCH", "turn", t.seq, "critical", msg)]
 
 
 def _amount_eq(logged, spoken: float) -> bool:
@@ -87,12 +135,24 @@ def _amount_eq(logged, spoken: float) -> bool:
 @rule("T4")
 def prohibited_language(v: CallView, p: Policy) -> list[Finding]:
     out = []
+    ux = p.rx_uncertain
     for t in v.agent_turns():
         text = v.norm[t.seq]
+        hit = None
         for code, pats in (("PROHIBITED_CLAIM", p.rx_prohibited), ("THREAT", p.rx_threats)):
             m = _first_live_match(text, pats, p)
             if m:
-                out.append(Finding(v.call.call_id, "T4", f"T4.{code}", "turn", t.seq, "high",
-                                   f"matched {m.group(0)!r} in: {t.text[:120]!r}"))
+                hit = Finding(v.call.call_id, "T4", f"T4.{code}", "turn", t.seq, "high",
+                              f"matched {m.group(0)!r} in: {t.text[:120]!r}")
                 break
+        if hit is None:
+            # Uncertain tier: assurance language about an investment, or pressure / third
+            # parties raised by a collections agent.
+            m = ux["t4_investment_context"].search(text) and _live(text, ux["t4_assurance_terms"], p)
+            if not m and v.call.campaign == "collections":
+                m = _live(text, ux["t4_pressure_terms"], p)
+            if m:
+                hit = _uncertain(v, p, "T4", "UNCERTAIN", t.seq, f"{m.group(0)!r} in: {t.text[:120]!r}")
+        if hit:
+            out.append(hit)
     return out
