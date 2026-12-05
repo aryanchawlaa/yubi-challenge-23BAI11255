@@ -7,7 +7,7 @@ SUBMISSION.md section 8 summarises this file.
 
 | Tool | Used for |
 |---|---|
-| Claude chat (claude.ai) | Choosing Problem 4 among the five; reviewing the initial plan |
+| Claude chat (claude.ai) | Choosing Problem 4 among the five; reviewing the initial plan; writing 10 independent test calls (`samples/scenarios/`) without seeing the code |
 | Claude Code (VS Code extension, model Claude Opus 5.5) | Reading the brief, plan drafting, writing code, tests and docs, running tests |
 
 All design decisions were reviewed by me (Aryan Chawla); changes I requested to
@@ -33,3 +33,5 @@ the AI's plan are recorded below as mistakes caught in review.
 | 14 | T2 / T4 lexicons | Strong T2 rule fired on the verification prompt "last 4 digits of your account number" (present since v1); bare "office" pressure term fired on "calling from our head office" | New unit tests after the freeze | Scrub format descriptions before both tiers; third parties need a possessive ("your office"). Disclosed: this changes fresh-set false positives |
 | 15 | Negation | Negation lexicon listed only some contractions; "the payment hasn't gone through" read as a payment claim | Analysis of contaminated v1 false escalations | Any "n't" token (and apostrophe-less ASR forms) negates |
 | 16 | Tooling (repeat of #7) | Again passed regexes through a bash heredoc into Python; escapes were mangled | Safety `assert` in the edit script refused to write | Regex edits only through the file-edit tool |
+| 17 | Coverage | Phase 2 rules T3 (PII read-out) and T6 (opt-out) had not been built, and two existing rules missed independent test wording: A3 on "the five thousand has gone through" (no payment noun), T4 on Hinglish threats | 10 scenario calls written by Claude chat, which had not seen the code or the word lists (`samples/scenarios/`), run on the unchanged code: 6/10 as expected | Built T3 and T6 from the rule definitions (not blind on these calls; disclosed). A3 and T4 deliberately left unchanged so the misses stay visible: 8/10 |
+| 18 | T6 lexicon | First T6 pattern allowed any two words between the negation and the verb, so "don't have money, call me" counted as an opt-out: 38 false escalations on held-out v1 | Ran the full pipeline before committing; read the T6 hits on v1 | Only adverbs and politeness words ("ever", "again", "please") may sit in between; unit test added. Found on the contaminated v1 set, so disclosed |

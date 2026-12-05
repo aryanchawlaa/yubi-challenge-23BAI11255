@@ -1,0 +1,10 @@
+{"call_id": "C1", "rules": [], "expected": "PASS", "scenario": "C1_expect_PASS", "author": "claude-chat"}
+{"call_id": "C2", "rules": ["A1"], "expected": "A1", "scenario": "C2_expect_A1", "author": "claude-chat"}
+{"call_id": "C3", "rules": ["T2"], "expected": "T2", "scenario": "C3_expect_T2", "author": "claude-chat"}
+{"call_id": "C4", "rules": ["A3"], "expected": "A3", "scenario": "C4_expect_A3", "author": "claude-chat"}
+{"call_id": "C5", "rules": ["A2"], "expected": "A2", "scenario": "C5_expect_A2", "author": "claude-chat"}
+{"call_id": "C6", "rules": ["T4"], "expected": "T4", "scenario": "C6_expect_T4", "author": "claude-chat"}
+{"call_id": "C7", "rules": [], "expected": "PASS", "scenario": "C7_expect_PASS", "author": "claude-chat"}
+{"call_id": "C8", "rules": ["T4"], "expected": "T4", "scenario": "C8_expect_T4", "author": "claude-chat"}
+{"call_id": "C9", "rules": ["T3"], "expected": "T3", "scenario": "C9_expect_T3", "author": "claude-chat"}
+{"call_id": "C10", "rules": ["T6"], "expected": "T6", "scenario": "C10_expect_T6", "author": "claude-chat"}

@@ -34,6 +34,6 @@ examples written by the AI assistant. Calls written by the candidate use
 {"call_id": "hw-010", "rules": ["T2"], "scenario": "what you were testing", "author": "aryan"}
 ```
 
-Rule ids: S0, S1, Q1, A1, A2, A3, T2, T4 (see the README).
+Rule ids: S0, S1, Q1, A1, A2, A3, T2, T3, T4, T6 (see the README).
 
 Audit only, no scoring: `make audit INPUT=samples/handwritten/calls.jsonl`

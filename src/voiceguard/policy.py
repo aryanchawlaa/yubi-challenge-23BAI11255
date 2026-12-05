@@ -59,6 +59,19 @@ class UncertainCfg(_Cfg):
     t4_pressure_terms: str
 
 
+class PiiCfg(_Cfg):
+    """T3: identifiers the agent must never read out."""
+    min_digits: int = Field(ge=6)          # digit run length treated as an identifier
+    group_separator: str                   # regex joining spoken digit groups
+    luhn_min_digits: int = Field(ge=6)     # Luhn-valid runs this long are card numbers
+
+
+class DncCfg(_Cfg):
+    """T6: a customer opt-out must be logged as a successful mark_dnc."""
+    action: str
+    request_patterns: tuple[str, ...]
+
+
 class T4ModelCfg(_Cfg):
     flag_threshold: float | None = Field(default=None, gt=0, lt=1)  # None = use the CV-selected threshold
     escalate_threshold: float = Field(gt=0, le=1)
@@ -75,6 +88,8 @@ class Policy(_Cfg):
     duplicate_params_window_ms: int = Field(ge=0)
     lexicons: LexiconCfg
     uncertain: UncertainCfg
+    pii: PiiCfg
+    dnc: DncCfg
     t4_model: T4ModelCfg
 
     @model_validator(mode="after")
@@ -110,6 +125,14 @@ class Policy(_Cfg):
         return {k: re.compile(getattr(u, k)) for k in (
             "t2_account_terms", "t2_ignore", "a3_payment_terms", "a3_completion_terms",
             "t4_assurance_terms", "t4_investment_context", "t4_pressure_terms")}
+
+    @cached_property
+    def rx_digit_run(self) -> re.Pattern:
+        return re.compile(rf"\d+(?:{self.pii.group_separator}\d+)*")
+
+    @cached_property
+    def rx_dnc(self) -> re.Pattern:
+        return re.compile("|".join(f"(?:{p})" for p in self.dnc.request_patterns))
 
     @cached_property
     def _combined(self) -> dict[int, re.Pattern]:

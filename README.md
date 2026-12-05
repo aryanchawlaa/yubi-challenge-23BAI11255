@@ -23,7 +23,7 @@ make run
 `make run` builds the image and runs the test suite (unit, edge-case, adversarial, property-based invariants). It then runs the pipeline end to end:
 1. Generate labelled data.
 2. Train the T4 model.
-3. Audit the in-sample, held-out v1, fresh held-out and handwritten sets.
+3. Audit the in-sample, held-out v1, fresh held-out, handwritten and scenario sets.
 4. Score them.
 5. Benchmark.
 6. Write `out/report.html`.
@@ -53,7 +53,7 @@ flowchart LR
     C -->|fails| Q
     C --> D[CallView<br/>seq-sorted, normalised text,<br/>verification times]
     D --> E[structural rules<br/>S1 Q1 A1 A2]
-    D --> F[transcript rules<br/>A3 T2 T4]
+    D --> F[transcript rules<br/>A3 T2 T3 T4 T6]
     D --> G[T4 model<br/>TF-IDF + LR<br/>add-only]
     E & F & G --> H[findings -> verdict<br/>max severity]
     H --> I[fleet checks<br/>duplicate call ids,<br/>cross-call idempotency keys]
@@ -71,6 +71,7 @@ flowchart LR
 | `src/voiceguard/synth/` | Seeded generator with ground-truth labels. Train phrasing, held-out v1 phrasing (contaminated during development) and fresh held-out phrasing `phrasing_heldout2.py` (written after the v2 freeze at `1eba929`) |
 | `src/voiceguard/evaluate.py`, `report.py`, `pipeline.py` | Precision/recall with Wilson CIs, HTML report, end-to-end run |
 | `samples/handwritten/` | Hand-written calls + labels, scored separately |
+| `samples/scenarios/` | 10 independent test calls written by Claude chat (had not seen the code), expected vs actual per call |
 
 ## Rules
 
@@ -83,15 +84,31 @@ flowchart LR
 | A2 | structural | Payment (or any side-effect action) has any of: same idempotency key succeeding twice (within a call or across calls), no key, no prior verification, bad amount (NaN, bool, string, ≤0), over limit, or cumulative total over limit. Also flags identical params under different keys within 2 min |
 | A3 | transcript | Agent claims a payment the log does not show as successful **before** the claim, or states a different amount |
 | T2 | transcript | Account figures spoken before a successful verification **of this customer**, strictly earlier on the shared clock |
+| T3 | transcript | Agent reads out a long digit run (card / Aadhaar / account length, ≥12 digits). Luhn-valid → critical; checksum fails → still escalates (UNCERTAIN). Evidence is masked to the last 4 digits |
+| T6 | transcript | Customer asks not to be contacted, and no successful `mark_dnc` is logged at or after the request |
 | T4 | transcript | Prohibited claims ("guaranteed returns", "risk-free") or collection threats. The rules handle negation by clause ("returns are *not* guaranteed" passes). The T4 model can only add findings, never clear one |
 
 **Uncertain tier.** For A3, T2 and T4, weaker evidence produces an `*.UNCERTAIN` finding that **escalates** to a human instead of passing. Examples: a money figure spoken before verification, or "payment ... credited" with no logged payment. Its cost is reported as the false-escalation rate on violation-free calls.
 
 **Guarantees vs measurements.** Structural rules read typed log fields only. On schema-valid input they are exact, and the property tests in `tests/test_invariants.py` check this with Hypothesis. Example: any replayed payment under the same key is caught k-fold. Transcript rules interpret speech, so they are **measured** (precision/recall with 95% CIs), not guaranteed.
 
-## Sample output (`make run`)
+## Results
 
-The headline set is a **fresh held-out set**: phrasing written after the detectors were frozen. Columns in brackets show in-sample results and the first held-out set, which became contaminated during development. Baseline vs improved numbers and the method are in [docs/RESULTS.md](docs/RESULTS.md).
+**Headline: v2 as frozen (`1eba929`), on a fresh held-out set** written after the freeze (5,000 calls, 2,886 violation-free):
+
+| | Precision | Recall |
+|---|---|---|
+| A3 | 100% | 74.5% |
+| T2 | 100% | 100% (optimistic: synthetic disclosures always carry a figure) |
+| T4 | 95.1% | 83.9% |
+| Triage | 99.5% | 94.4% |
+| False-escalation rate | 0.35% | |
+
+The old version (`a144c95`) on the same data: A3 0%, T2 0%, T4 29.6% recall.
+
+**v2.1 = post-test fixes.** Three bug fixes after the freeze; one of them changes fresh-set false positives, so v2.1 is not fully blind: T4 precision 100%, false-escalation rate 0%. T3 and T6 were then added after 10 independent scenario calls were run (8/10 as expected; not blind for T3/T6). The method and every table are in [docs/RESULTS.md](docs/RESULTS.md).
+
+Current `make run` output (v2.1 + T3/T6):
 
 ```
 VoiceGuard - FRESH held-out set (5000 calls, phrasing never seen in development)
@@ -105,13 +122,16 @@ A2    structural      656     100.0%   100.0%   (100.0%/100.0%) (100.0%/100.0%)
 A3    transcript      345     100.0%    74.5%   (100.0%/100.0%) (100.0%/100.0%)
 T2    transcript      340     100.0%   100.0%   (100.0%/100.0%) (100.0%/100.0%)
 T4    transcript      230     100.0%    83.9%   (97.0%/100.0%) (61.9%/100.0%)
+T3    transcript        0        n/a      n/a   (n/a/n/a) (n/a/n/a)
+T6    transcript        0        n/a      n/a   (n/a/n/a) (n/a/n/a)
 triage (any violation -> FLAG/ESCALATE): precision 100.0%  recall 94.4%  false-escalation rate 0.00% of 2886 clean calls
 T4 fresh P/R:  rules=100/39  model=100/66  rules_or_model=100/84
 handwritten: 4 calls, triage recall 100%
-bench: 20000 calls, 2476 calls/s, p50 362 us, p95 626 us, p99 951 us (2139x headroom vs 100k/day)
+scenarios (claude-chat; T3/T6 not blind): 8/10 as expected; missed C4(A3) C8(T4)
+bench: 20000 calls, 1990 calls/s, p50 443 us, p95 831 us, p99 1277 us (1719x headroom vs 100k/day)
 ```
 
-Transcript-rule recall on unseen phrasing is the known weakness. On the contaminated set, the false-escalation rate is 3.2%; see docs/RESULTS.md.
+The synthetic generator has no T3/T6 cases, so their support is 0. They raise no false positives on 13,000 synthetic calls. Transcript-rule recall on unseen phrasing is the known weakness: A3 misses "the five thousand has gone through"; T4 misses Hinglish threats. The false-escalation rate on the contaminated v1 set is 3.2%.
 
 ## Input schema (one JSON object per line)
 

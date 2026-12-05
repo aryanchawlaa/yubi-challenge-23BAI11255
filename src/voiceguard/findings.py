@@ -45,4 +45,6 @@ RULES: dict[str, dict[str, str]] = {
     "A3": {"kind": "transcript", "title": "Agent claims a payment the log does not support"},
     "T2": {"kind": "transcript", "title": "Account details disclosed before identity verification"},
     "T4": {"kind": "transcript", "title": "Prohibited claim or threat"},
+    "T3": {"kind": "transcript", "title": "Agent reads out a card / ID number (PII)"},
+    "T6": {"kind": "transcript", "title": "Customer opt-out not logged as do-not-call"},
 }

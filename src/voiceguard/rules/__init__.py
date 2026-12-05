@@ -64,4 +64,4 @@ def run_rules(view: CallView, policy: Policy) -> list:
 
 
 # Import rule modules for their registration side effect.
-from . import structural, transcript  # noqa: E402,F401
+from . import phase2, structural, transcript  # noqa: E402,F401

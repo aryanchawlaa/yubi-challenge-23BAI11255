@@ -102,6 +102,19 @@ def _load_handwritten(d: Path) -> tuple[list[str], list[dict]] | None:
     return lines, labs
 
 
+def scenario_table(results, labels: list[dict]) -> list[dict]:
+    """Per-call expected vs actual for small labelled scenario sets."""
+    by_id = {r.call_id: r for r in results}
+    rows = []
+    for lab in labels:
+        r = by_id[lab["call_id"]]
+        found = sorted({f.rule_id for f in r.findings})
+        ok = r.verdict.name == "PASS" if not lab["rules"] else set(lab["rules"]) <= set(found)
+        rows.append({"call_id": lab["call_id"], "expected": lab.get("expected") or ",".join(lab["rules"]) or "PASS",
+                     "verdict": r.verdict.name, "codes": sorted(f.code for f in r.findings), "match": ok})
+    return rows
+
+
 def bench(policy: Policy, model: T4Model | None, n: int, seed: int) -> dict:
     lines, _ = generate(n, seed=seed, phrasing="heldout", prefix="bench")
     t0 = time.perf_counter()
@@ -121,7 +134,8 @@ def bench(policy: Policy, model: T4Model | None, n: int, seed: int) -> dict:
 
 def run_pipeline(out: str | Path = "out", policy_path: str | None = None, n_train: int = 4000,
                  n_insample: int = 3000, n_heldout: int = 5000, n_fresh: int = 5000, n_bench: int = 20000,
-                 handwritten: str | Path = ROOT / "samples" / "handwritten") -> dict:
+                 handwritten: str | Path = ROOT / "samples" / "handwritten",
+                 scenarios: str | Path = ROOT / "samples" / "scenarios") -> dict:
     t_start = time.perf_counter()
     out = Path(out)
     (out / "data").mkdir(parents=True, exist_ok=True)
@@ -165,6 +179,14 @@ def run_pipeline(out: str | Path = "out", policy_path: str | None = None, n_trai
         _write_jsonl(out / "handwritten_results.jsonl", (r.to_dict() for r in hw_res))
         _log(f"audited handwritten samples: {len(hw_res)} calls")
 
+    sc = _load_handwritten(Path(scenarios))
+    if sc:
+        sc_res = audit_lines(sc[0], policy, model)
+        metrics["scenarios"] = {"calls": scenario_table(sc_res, sc[1]),
+                                "note": "written by Claude chat; T3/T6 were built after these were run (not blind)"}
+        _write_jsonl(out / "scenario_results.jsonl", (r.to_dict() for r in sc_res))
+        _log(f"audited scenario calls: {len(sc_res)} calls")
+
     _log(f"benchmarking {n_bench} calls")
     b = bench(policy, model, n_bench, SEEDS["bench"])
 
@@ -202,6 +224,11 @@ def _print_summary(metrics: dict, b: dict, verdicts: Counter, elapsed: float, ou
         t = metrics["handwritten"]["triage"]
         print(f"handwritten: {metrics['handwritten']['n_calls']} calls, triage recall "
               f"{100 * (t['recall'] or 0):.0f}%")
+    if "scenarios" in metrics:
+        rows = metrics["scenarios"]["calls"]
+        miss = [f"{r['call_id']}({r['expected']})" for r in rows if not r["match"]]
+        print(f"scenarios (claude-chat; T3/T6 not blind): {sum(r['match'] for r in rows)}/{len(rows)} as expected"
+              + (f"; missed {' '.join(miss)}" if miss else ""))
     print(f"bench: {b['n_calls']} calls, {b['throughput_calls_per_s']:.0f} calls/s, p50 "
           f"{b['latency_us']['p50']:.0f} us, p95 {b['latency_us']['p95']:.0f} us, p99 {b['latency_us']['p99']:.0f} us"
           f" ({b['headroom_vs_100k_per_day']:.0f}x headroom vs 100k/day)")

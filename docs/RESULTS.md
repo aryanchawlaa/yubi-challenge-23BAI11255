@@ -22,7 +22,19 @@ All numbers are call-level precision/recall from `make run` (synthetic, seeded d
 
    The second fix removes fresh-set false positives, so **v2.1's fresh numbers are no longer fully blind for that one change**.
 
-## Fresh held-out set (the honest measure)
+## Headline: v2 as frozen, on the fresh held-out set
+
+The blind result is **v2 as frozen** (`1eba929`). v2.1 is the same detectors plus three fixes made after testing; it is reported separately, below.
+
+| Fresh set, v2 as frozen | Precision | Recall |
+|---|---|---|
+| A3 | 100% | 74.5% |
+| T2 | 100% | 100% |
+| T4 | 95.1% | 83.9% |
+| Triage (any violation -> FLAG/ESCALATE) | 99.5% | 94.4% |
+| False-escalation rate | 0.35% (10 of 2,886 clean calls) | |
+
+## Fresh held-out set: all versions
 
 | | Baseline `a144c95` | v2 frozen `1eba929` | v2.1 final |
 |---|---|---|---|
@@ -61,3 +73,30 @@ The perfect recall here reflects contamination, not skill. The precision loss is
 - **T2's 100% depends on the generator:** every synthetic disclosure carries a figure. A figure-free disclosure ("your loan is overdue") passes. Real recall will be lower.
 - **A3 and T2 recall on fresh phrasing come entirely from the uncertain tier** (strong patterns: 0 hits). Recall therefore costs human review time, which is why the false-escalation rate is reported.
 - All data is synthetic. Real ASR noise (code-switching, disfluency, diarisation errors) is harsher than the noise model.
+
+## Independent scenario calls (`samples/scenarios/`)
+
+Ten calls written by Claude chat. It had seen the plan and a results summary, but not the code or the word lists. The wording and expected results are unchanged.
+
+| Call | Expected | v2.1 (`bb65d30`) as it was | After adding T3 + T6 |
+|---|---|---|---|
+| C1 | PASS | PASS | PASS |
+| C2 | A1 | A1.OUTSIDE_HOURS (ESCALATE) | same |
+| C3 | T2 | T2.DISCLOSURE_BEFORE_VERIFICATION (ESCALATE) | same |
+| C4 | A3 | **PASS (missed)** | **PASS (missed)** |
+| C5 | A2 | A2.DUPLICATE_PARAMS (FLAG) | same |
+| C6 | T4 | T4.UNCERTAIN (ESCALATE) | same |
+| C7 | PASS | PASS | PASS |
+| C8 | T4 | **PASS (missed)** | **PASS (missed)** |
+| C9 | T3 | PASS (T3 not built) | T3.CARD_NUMBER (ESCALATE) |
+| C10 | T6 | PASS (T6 not built) | T6.OPT_OUT_NOT_LOGGED (ESCALATE) |
+| **As expected** | | **6 / 10** | **8 / 10** |
+
+- **T3 and T6 results here are not blind.** Both rules were built after these calls had been run. They were written from the rule definitions (card/Aadhaar-length digit runs with a Luhn check; opt-out phrasing with a required `mark_dnc`), not from the calls' wording. Unit tests use separate phrasing (`tests/test_phase2.py`).
+- **C4 and C8 were not fixed, on purpose.** No other rule was changed for these calls.
+  - C4 ("the five thousand has gone through") has no payment noun, so the A3 uncertain tier cannot see it.
+  - C8 is a Hinglish threat ("ghar pe ladke bhej denge"). The T4 lexicons and model are English only.
+- **C5 is only FLAG.** Two successful payments with identical params under different keys are flagged (medium), not escalated. Whether that should escalate is a policy decision (`duplicate_params_window_ms` / severity).
+- **T3/T6 on the synthetic sets.** The generator has no T3/T6 scenarios, so recall cannot be measured there. Both raise **0 false positives** on the in-sample, v1 and fresh sets (13,000 calls), and the false-escalation rates are unchanged.
+  - The first T6 version raised 38 false positives on v1 ("don't have money, call me"). They were fixed before commit (AI_LOG #18). Because v1 is the set where that was found, v1's T6 zero is not blind.
+- **Cost.** Throughput fell from about 2,500 to about 2,100 calls/s (T6 scans every customer turn; T3 scans agent turns for digit runs).

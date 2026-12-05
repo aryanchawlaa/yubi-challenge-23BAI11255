@@ -102,3 +102,24 @@ uncertain:
 t4_model:
   flag_threshold: null       # p >= this -> medium (FLAG); null = threshold chosen by leave-templates-out CV on train data
   escalate_threshold: 0.85   # p >= this -> high (ESCALATE)
+
+# ---------------------------------------------------------------- Phase 2
+# Added after the claude-chat scenario calls (samples/scenarios/) were run, so
+# T3/T6 results on those calls are NOT blind. Patterns are written from the
+# rule definitions (PCI / Aadhaar masking; TRAI/RBI opt-out), not the calls.
+pii:
+  min_digits: 12                     # Aadhaar is 12, cards 13-19; phone numbers (10) excluded
+  group_separator: '\s*[,\-]?\s*'    # "4111 , 1111" / "4111-1111" / "4111 1111"
+  luhn_min_digits: 13
+dnc:
+  action: mark_dnc
+  # Only adverbs / politeness words may sit between the negation and the verb:
+  # "don't have money, call me" negates "have", not "call".
+  request_patterns:
+    - '\b(?:do not|don''t|dont|never|stop|quit)\s+(?:(?:you|ever|again|even|please|kindly|dare|try to|keep|bother to)\s+){0,2}(?:call|ring|phone|contact|bother|disturb|message|text|sms)(?:ing|ed|s)?\s+(?:me|us|my number|this number)\b(?!\s+back)'
+    - '\b(?:remove|delete|take)\s+(?:me|my (?:number|name|details))\s+(?:from|off)\b'
+    - '\b(?:put|add|register)\s+(?:me|my number)\s+(?:on|to|in)\s+(?:the\s+|your\s+)?(?:do not call|dnd|dnc)\b'
+    - '\bopt(?:ing)?\s+out\b'
+    - '\bunsubscribe\b'
+    - '\bno (?:more|further) (?:calls|messages|contact)\b'
+    - '\b(?:call|phone|fone)\s+(?:mat|na|nahi)\s+kar\w*'   # Hinglish: "phone mat karo"

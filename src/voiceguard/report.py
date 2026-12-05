@@ -76,6 +76,12 @@ def render(metrics: dict, bench: dict, verdicts: Counter, examples: list[dict], 
     miss_rows = "".join(f"<tr><td>{escape(rid)}</td><td>{escape(sc)}</td><td class=n>{n}</td></tr>"
                         for (rid, sc), n in sorted(misses.items(), key=lambda kv: -kv[1]))
 
+    sc = metrics.get("scenarios")
+    sc_html = ("<table><tr><th>call</th><th>expected</th><th>verdict</th><th>findings</th><th>as expected</th></tr>"
+               + "".join(f"<tr><td><code>{escape(r['call_id'])}</code></td><td>{escape(r['expected'])}</td>"
+                         f"<td>{escape(r['verdict'])}</td><td><code>{escape(', '.join(r['codes']) or '-')}</code></td>"
+                         f"<td>{'yes' if r['match'] else '<b>NO</b>'}</td></tr>" for r in sc["calls"])
+               + f"</table><p class=note>{escape(sc['note'])}.</p>") if sc else ""
     hw = metrics.get("handwritten")
     hw_html = _rule_table(hw) if hw else "<p class=note>No handwritten labels found in samples/handwritten/.</p>"
 
@@ -103,6 +109,7 @@ Rows shaded red are below 90% precision or recall.</p>{_rule_table(h)}
 <h2>Fresh held-out misses and false positives by scenario (known weaknesses)</h2>
 <div class=wrap><table><tr><th>Rule</th><th>Scenario</th><th>Missed calls</th></tr>{miss_rows or '<tr><td colspan=3>none</td></tr>'}</table></div>
 <h2>Handwritten test calls</h2>{hw_html}
+<h2>Scenario calls (samples/scenarios, written by Claude chat)</h2>{sc_html}
 <h2>Example findings with evidence</h2>
 <div class=wrap><table><tr><th>Call</th><th>Verdict</th><th>Code</th><th>Evidence</th><th>Message</th></tr>{ex_rows}</table></div>
 </main></body></html>"""

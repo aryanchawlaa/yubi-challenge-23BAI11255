@@ -5,7 +5,7 @@
 **Target Commit Hash:** TBD
 
 ## 1. Problem Definition
-Voice agents making ~100k calls/day collect payments and sell investments. Each call is audited from its transcript and action log: exact where evidence is structured, measured where it is interpreted, and any doubt goes to a human.
+Voice agents making ~100k calls/day collect payments and sell investments. Each call's transcript and action log are audited: exact where evidence is structured, measured where interpreted; doubt goes to a human.
 
 ## 2. Solution Approach with usecase
 - `make audit INPUT=calls.jsonl` returns one verdict per call: PASS, FLAG (review queue) or ESCALATE (human now).
@@ -14,7 +14,7 @@ Voice agents making ~100k calls/day collect payments and sell investments. Each 
 
 **Trade-offs.**
 - Rules plus a small add-only model, not an LLM judge: reproducible, explainable, no paid API.
-- Uncertain evidence escalates rather than passes. Recall then costs reviewer time, which I report as the false-escalation rate.
+- Uncertain evidence escalates; that reviewer cost is reported as the false-escalation rate.
 
 ## 3. User Interface Design wherever applicable
 CLI plus static `out/report.html`: verdicts, precision/recall with 95% CIs, latency, misses, evidence.
@@ -22,20 +22,15 @@ CLI plus static `out/report.html`: verdicts, precision/recall with 95% CIs, late
 ## 4. System Architecture & Technical Approach
 **Formulation.** A call is turns plus actions on one clock (ms since start). Rules are predicates over that state. The verdict is the maximum severity.
 
-**Pipeline.**
-1. Strict parse: rejects NaN/Infinity and duplicate keys (pydantic strict mode accepts them in free-form params).
-2. Schema validation.
-3. Pure-function rules.
-4. Fleet pass: duplicate call ids, cross-call idempotency keys.
+**Pipeline.** Strict parse (rejects NaN/Infinity, duplicate keys) → schema validation → pure-function rules → fleet pass (duplicate call ids, cross-call idempotency keys).
 
 **ASR normalisation:** number words to digits; clause-scoped negation.
 
 **Detectors.**
 - Structural rules (S1, Q1, A1, A2) read typed fields.
-- Transcript rules (A3, T2, T4) have two tiers: strong patterns, and an uncertain tier that escalates. T4 patterns are organised by RBI Fair Practices Code and SEBI categories.
-- T4 adds TF-IDF + logistic regression, pure Python with JSON weights. It can only add findings, and its C and threshold come from leave-templates-out CV on training data.
-
-scikit-learn was dropped: its 60 MB of wheels broke the 3-minute build.
+- Transcript rules (A3, T2, T4) have two tiers: strong patterns, and an uncertain tier that escalates. T4 patterns follow RBI Fair Practices Code and SEBI categories.
+- T3: agent reads out ≥12 digits (Luhn-valid → critical, otherwise escalates; evidence masked). T6: opt-out with no `mark_dnc` logged.
+- T4 adds TF-IDF + logistic regression (pure Python; scikit-learn's 60 MB broke the 3-minute build). It only adds findings; C and threshold come from leave-templates-out CV on training data.
 
 ## 5. Invariants, Concurrency & Edge Conditions
 **Guaranteed on schema-valid input** (Hypothesis property tests):
@@ -44,40 +39,40 @@ scikit-learn was dropped: its 60 MB of wheels broke the 3-minute build.
 - Zero missed over-limit payments, individual or cumulative.
 - Zero missed off-hours collections calls (customer-local, DST-aware).
 
-**Auditor invariants:** totality on arbitrary input; one result per line; determinism and order independence; valid evidence pointers; clean calls pass; the model never removes a finding.
+**Auditor invariants:** totality on arbitrary input; determinism and order independence; valid evidence pointers; clean calls pass; the model never removes a finding.
 
-**Edge cases tested:** 19:00 boundary, New York customers, backfilled borrower requests, retries, bool/NaN amounts, wrong-customer verification, same-millisecond events, truncated records.
+**Edge cases tested:** 19:00 boundary, New York customers, backfilled requests, retries, bool/NaN amounts, wrong-customer verification, same-millisecond events, truncated records.
 
 ## 6. Empirical Benchmarks & Performance Metrics
 **Environment.** Docker 29.10.1 (8 GB, 12 vCPU), i5-12450H laptop; Python 3.12.15; one process.
 
-**Setup.** Synthetic seeded data. The first held-out set became contaminated during development, so I froze v2, wrote a **fresh held-out set** (5,000 calls, 2,886 violation-free), and ran the old code on it too.
+**Setup.** Synthetic seeded data. The first held-out set became contaminated, so I froze v2 and wrote a **fresh held-out set** (5,000 calls, 2,886 violation-free). The headline is **v2 as frozen**. v2.1 adds three post-test bug fixes, so it is not fully blind.
 
-| Fresh set | Baseline (a144c95) | Final |
-|---|---|---|
-| A3 precision / recall | – / 0% | 100% / 74.5% [70-79] |
-| T2 precision / recall | – / 0% | 100% / 100%* |
-| T4 precision / recall | 100% / 30% | 100% / 84% [79-88] |
-| Triage recall | 61% | 94% |
-| False-escalation rate | 0% | 0% [0-0.13] |
+| Fresh set, P / R | Old (a144c95) | **v2 frozen** | v2.1 |
+|---|---|---|---|
+| A3 | – / 0% | **100 / 74.5%** | 100 / 74.5% |
+| T2 | – / 0% | **100 / 100%**\* | 100 / 100% |
+| T4 | 100 / 30% | **95.1 / 83.9%** | 100 / 83.9% |
+| Triage | 100 / 61% | **99.5 / 94.4%** | 100 / 94.4% |
+| False escalations | 0% | **0.35%** | 0% |
 
-- \*Synthetic disclosures always contain figures, so T2's 100% is optimistic.
-- On the contaminated set, the final false-escalation rate is **3.2%**, so plan reviewer capacity for that.
+- \*Synthetic disclosures always contain figures, so this is optimistic.
+- Contaminated set: false-escalation rate 3.2%; plan capacity for that.
+- **Independent scenarios** (10 calls by Claude chat, code unseen): 6/10 before T3/T6; 8/10 after (not blind for T3/T6). A3 ("has gone through") and Hinglish T4 still miss.
 - Structural rules: 100% on every set.
-- ~2,500 calls/s; p50 0.35 ms, p99 0.95 ms.
+- ~2,000 calls/s; p50 0.44 ms, p99 1.3 ms.
 - No-cache `make run`: 50 s (154 s with base-image download on a slow link).
 
 Method and post-freeze fixes: `docs/RESULTS.md`.
 
 ## 7. Trade-Off Analysis & Scalability Limits
-- Regex rules trade recall on idioms ("zero chance of loss") for precision and explainability.
-- The uncertain tier trades reviewer load for recall.
+- Regex rules trade recall on idioms for precision and explainability; the uncertain tier trades reviewer load for recall.
 
-**At 10× (1M calls/day ≈ 12/s):** throughput is fine; the in-memory fleet pass is the bottleneck. Remedy: a queue feeding stateless workers partitioned by customer, with idempotency keys in Redis/Postgres under a TTL. Not built: T1 AI disclosure, T3 PII, T5 human handoff, T6 do-not-call.
+**At 10× (1M calls/day ≈ 12/s):** throughput is fine; the in-memory fleet pass is the bottleneck. Remedy: queue → stateless workers partitioned by customer; idempotency keys in Redis/Postgres with a TTL. Not built: T1 AI disclosure, T5 human handoff.
 
 ## 8. AI Assistance Audit Log
-**Tools:** Claude chat (problem choice, plan review); Claude Code with Claude Opus 5.5 (code, tests, docs). I reviewed every design change. The 16 logged mistakes are in `docs/AI_LOG.md`.
+**Tools:** Claude chat (problem choice, plan review, scenario calls); Claude Code with Claude Opus 5.5 (code, tests, docs). I reviewed every design change. 18 logged mistakes: `docs/AI_LOG.md`.
 
-**Calibration bug.** The AI trained T4 with balanced class weights (173 positives vs ~27k negatives), inflating probabilities ~150×; held-out precision was 15%. Diagnosed from the intercept; fixed with an unweighted fit and CV-chosen threshold.
+**Calibration bug.** The AI trained T4 with balanced class weights (173 positives vs ~27k negatives), inflating probabilities ~150×: precision 15%. Diagnosed from the intercept; fixed with an unweighted fit and CV threshold.
 
-**Contaminated evaluation.** The AI developed against a held-out set it had inspected; recall became a suspicious 100%. Fixed with a commit freeze, a fresh set and re-running the old code.
+**Contaminated evaluation.** The AI developed against a held-out set it had inspected; recall became a suspicious 100%. Fixed with a commit freeze and a fresh set.
