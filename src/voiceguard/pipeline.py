@@ -36,6 +36,19 @@ def _parse_valid(lines: list[str]) -> dict[str, Call]:
     return out
 
 
+N_TRAIN = 4000
+
+
+def train_data(n_train: int = N_TRAIN) -> tuple[list[str], list[dict]]:
+    return generate(n_train, seed=SEEDS["train"], phrasing="train", prefix="train")
+
+
+def default_model(n_train: int = N_TRAIN) -> T4Model:
+    """The T4 model used by both `make run` (pipeline) and `make audit` (CLI):
+    same generator, seed and training code, so the two cannot drift apart."""
+    return train_t4(*train_data(n_train), seed=SEEDS["train"])
+
+
 def train_t4(lines: list[str], labels: list[dict], seed: int) -> T4Model:
     lab = {x["call_id"]: set(x["t4_turns"]) for x in labels}
     texts, ys = [], []
@@ -93,7 +106,7 @@ def _examples(results: list[CallResult], per_code: int = 2) -> list[dict]:
     return sorted(out, key=lambda e: (e["code"], e["call_id"]))
 
 
-def _load_handwritten(d: Path) -> tuple[list[str], list[dict]] | None:
+def _load_labelled(d: Path) -> tuple[list[str], list[dict]] | None:
     calls, labels = d / "calls.jsonl", d / "labels.jsonl"
     if not (calls.exists() and labels.exists()):
         return None
@@ -132,9 +145,8 @@ def bench(policy: Policy, model: T4Model | None, n: int, seed: int) -> dict:
             "note": "single process; per-call latency = parse+validate+rules+model; excludes file I/O"}
 
 
-def run_pipeline(out: str | Path = "out", policy_path: str | None = None, n_train: int = 4000,
+def run_pipeline(out: str | Path = "out", policy_path: str | None = None, n_train: int = N_TRAIN,
                  n_insample: int = 3000, n_heldout: int = 5000, n_fresh: int = 5000, n_bench: int = 20000,
-                 handwritten: str | Path = ROOT / "samples" / "handwritten",
                  scenarios: str | Path = ROOT / "samples" / "scenarios") -> dict:
     t_start = time.perf_counter()
     out = Path(out)
@@ -145,12 +157,13 @@ def run_pipeline(out: str | Path = "out", policy_path: str | None = None, n_trai
     ds = {}
     for name, n, phr in (("train", n_train, "train"), ("insample", n_insample, "train"),
                          ("heldout", n_heldout, "heldout"), ("fresh", n_fresh, "heldout2")):
-        lines, labels = generate(n, seed=SEEDS[name], phrasing=phr, prefix=name)
+        lines, labels = (train_data(n) if name == "train"
+                         else generate(n, seed=SEEDS[name], phrasing=phr, prefix=name))
         write_dataset(out / "data" / f"{name}_calls.jsonl", out / "data" / f"{name}_labels.jsonl", lines, labels)
         ds[name] = (lines, labels)
 
     _log("training T4 model (TF-IDF + logistic regression) on train phrasing only")
-    model = train_t4(*ds["train"], seed=SEEDS["train"])
+    model = default_model(n_train)
     _log(f"T4 model: C={model.meta['C']}, flag threshold={model.meta['threshold']} chosen by "
          f"leave-templates-out CV on train data (CV {model.meta['cv_leave_templates_out_best']})")
     model.save(out / "t4_model.json")
@@ -172,14 +185,7 @@ def run_pipeline(out: str | Path = "out", policy_path: str | None = None, n_trai
                  ({"call_id": r.call_id, "verdict": r.verdict.name, "n_findings": len(r.findings)} for r in held))
     _write_jsonl(out / "fresh_violations.jsonl", (f.to_dict() for r in held for f in r.findings))
 
-    hw = _load_handwritten(Path(handwritten))
-    if hw:
-        hw_res = audit_lines(hw[0], policy, model)
-        metrics["handwritten"] = evaluate(hw_res, hw[1])
-        _write_jsonl(out / "handwritten_results.jsonl", (r.to_dict() for r in hw_res))
-        _log(f"audited handwritten samples: {len(hw_res)} calls")
-
-    sc = _load_handwritten(Path(scenarios))
+    sc = _load_labelled(Path(scenarios))
     if sc:
         sc_res = audit_lines(sc[0], policy, model)
         metrics["scenarios"] = {"calls": scenario_table(sc_res, sc[1]),
@@ -220,10 +226,6 @@ def _print_summary(metrics: dict, b: dict, verdicts: Counter, elapsed: float, ou
     t4 = metrics["t4_comparison"]["fresh"]
     print("T4 fresh P/R:  " + "  ".join(
         f"{k}={100 * (v['precision'] or 0):.0f}/{100 * (v['recall'] or 0):.0f}" for k, v in t4.items()))
-    if "handwritten" in metrics:
-        t = metrics["handwritten"]["triage"]
-        print(f"handwritten: {metrics['handwritten']['n_calls']} calls, triage recall "
-              f"{100 * (t['recall'] or 0):.0f}%")
     if "scenarios" in metrics:
         rows = metrics["scenarios"]["calls"]
         miss = [f"{r['call_id']}({r['expected']})" for r in rows if not r["match"]]

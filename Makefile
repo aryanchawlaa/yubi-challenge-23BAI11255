@@ -3,9 +3,9 @@
 IMAGE     ?= voiceguard:latest
 CONTAINER ?= voiceguard-run
 BUILD_FLAGS ?=
-INPUT     ?= samples/handwritten/calls.jsonl
+INPUT     ?= samples/scenarios/calls.jsonl
 
-.PHONY: run run-clean audit test local
+.PHONY: run run-clean audit bench-batch test local
 
 run:
 	docker build $(BUILD_FLAGS) -t $(IMAGE) .
@@ -22,6 +22,11 @@ run-clean: run
 audit:
 	docker build -t $(IMAGE) .
 	docker run --rm -i $(IMAGE) python -m voiceguard audit --input - < $(INPUT)
+
+# Time and peak memory for auditing 100,000 calls in one batch (not part of `make run`).
+bench-batch:
+	docker build -t $(IMAGE) .
+	docker run --rm $(IMAGE) python -m voiceguard.batchbench 100000
 
 # Without Docker (needs Python 3.12 and requirements.lock installed).
 test:

@@ -5,7 +5,9 @@ Pipeline per record:  strict parse -> schema validation -> rules -> T4 model
 call (duplicate call ids, idempotency keys reused across calls).
 
 Guarantees (tested in tests/test_invariants.py):
-* total: never raises on any input line; bad input becomes an S0 finding
+* total: never raises on any input line; bad input becomes an S0 finding, and
+  any unexpected exception on one record escalates that record (S0.AUDIT_ERROR)
+  while the rest of the batch is still audited
 * conservation: one result per non-blank input line
 * deterministic and order-independent: results are sorted canonically and
   depend only on the multiset of input lines
@@ -13,8 +15,11 @@ Guarantees (tested in tests/test_invariants.py):
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
+import math
+import re
 import time
 from collections import defaultdict
 from collections.abc import Iterable
@@ -25,10 +30,14 @@ from pydantic import ValidationError
 from .findings import Finding, Verdict
 from .ml import T4Model
 from .policy import Policy
-from .rules import CallView, run_rules
+from .rules import CallView, quote, redact, run_rules
 from .schema import Call
 
 MAX_LINE_BYTES = 1_000_000
+MAX_JSON_INT = 2**53  # beyond this JSON integers are not portable and overflow float maths
+# Only an escaped surrogate ("\ud800" written as an escape) can put a lone
+# surrogate into a parsed string; the slow encodability check runs only then.
+_SURROGATE_ESCAPE = re.compile(r"\\u[dD][89a-fA-F]")
 
 
 @dataclass
@@ -66,12 +75,33 @@ def _no_dup_keys(pairs: list[tuple[str, object]]) -> dict:
     return d
 
 
+def _bounded_int(s: str) -> int:
+    if len(s) > 20 or abs(int(s)) > MAX_JSON_INT:
+        raise _Reject(f"{len(s)}-character integer is outside +/-2^53")
+    return int(s)
+
+
+def _finite_float(s: str) -> float:
+    x = float(s)
+    if not math.isfinite(x):  # "1e400" parses to inf
+        raise _Reject(f"number {s[:24]} is not finite")
+    return x
+
+
 def strict_loads(line: str):
-    return json.loads(line, parse_constant=_no_constants, object_pairs_hook=_no_dup_keys)
+    obj = json.loads(line, parse_constant=_no_constants, object_pairs_hook=_no_dup_keys,
+                     parse_int=_bounded_int, parse_float=_finite_float)
+    if _SURROGATE_ESCAPE.search(line):
+        try:
+            json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        except UnicodeEncodeError as e:
+            raise _Reject("lone UTF-16 surrogate in a string") from e
+    return obj
 
 
-def fallback_id(line: str) -> str:
-    return "malformed-" + hashlib.sha256(line.encode("utf-8", "surrogatepass")).hexdigest()[:16]
+def fallback_id(line: str | bytes) -> str:
+    raw = line if isinstance(line, bytes) else line.encode("utf-8", "surrogatepass")
+    return "malformed-" + hashlib.sha256(raw).hexdigest()[:16]
 
 
 def record_id(line: str) -> str:
@@ -81,8 +111,9 @@ def record_id(line: str) -> str:
         obj = json.loads(line)
         cid = obj.get("call_id") if isinstance(obj, dict) else None
         if isinstance(cid, str) and cid.strip():
+            cid.encode("utf-8")  # an id with a lone surrogate cannot be written out
             return cid
-    except (ValueError, RecursionError):
+    except Exception:  # noqa: BLE001 - reporting an id must never fail
         pass
     return fallback_id(line)
 
@@ -100,9 +131,25 @@ def _validation_summary(e: ValidationError) -> str:
     return f"{len(errs)} schema error(s); first at {loc or '<root>'}: {first.get('msg')}"
 
 
-def audit_line(line: str, policy: Policy, model: T4Model | None = None) -> CallResult:
+def audit_line(line: str | bytes, policy: Policy, model: T4Model | None = None) -> CallResult:
     t0 = time.perf_counter_ns()
-    res = _audit_line(line, policy, model)
+    try:
+        if isinstance(line, bytes):
+            try:
+                line = line.decode("utf-8")
+            except UnicodeDecodeError as e:
+                cid = fallback_id(line)
+                f = Finding(cid, "S0", "S0.SCHEMA_INVALID", "call", -1, "critical",
+                            f"record is not valid UTF-8 (byte {e.start})")
+                res = CallResult(cid, Verdict.ESCALATE, [f], malformed=True)
+                res.latency_ns = time.perf_counter_ns() - t0
+                return res
+        res = _audit_line(line, policy, model)
+    except Exception as e:  # noqa: BLE001 - backstop: one bad record must not stop the batch
+        cid = record_id(line) if isinstance(line, str) else fallback_id(line)
+        f = Finding(cid, "S0", "S0.AUDIT_ERROR", "call", -1, "critical",
+                    f"auditor error on this record ({type(e).__name__}); escalated for review")
+        res = CallResult(cid, Verdict.ESCALATE, [f], malformed=True)
     res.latency_ns = time.perf_counter_ns() - t0
     return res
 
@@ -126,6 +173,8 @@ def _audit_line(line: str, policy: Policy, model: T4Model | None) -> CallResult:
     findings = run_rules(view, policy)
     if model is not None:
         findings.extend(_model_findings(view, policy, model, findings))
+    # Backstop: evidence never re-leaks card / ID numbers, whichever rule quoted the turn.
+    findings = [dataclasses.replace(f, message=redact(f.message, policy)) for f in findings]
     findings.sort()
     verdict = max((policy.verdict_for(f.severity) for f in findings), default=Verdict.PASS)
     keys = [(a.idempotency_key, a.seq) for a in view.actions
@@ -145,12 +194,12 @@ def _model_findings(view: CallView, policy: Policy, model: T4Model, existing: li
         if p >= model.flag_threshold(cfg.flag_threshold):
             sev = "high" if p >= cfg.escalate_threshold else "medium"
             out.append(Finding(view.call.call_id, "T4", "T4.MODEL", "turn", t.seq, sev,
-                               f"model p={p:.2f} for prohibited/threatening language: {t.text[:120]!r}",
+                               f"model p={p:.2f} for prohibited/threatening language: {quote(t.text, policy)}",
                                source="model"))
     return out
 
 
-def audit_lines(lines: Iterable[str], policy: Policy, model: T4Model | None = None) -> list[CallResult]:
+def audit_lines(lines: Iterable[str | bytes], policy: Policy, model: T4Model | None = None) -> list[CallResult]:
     results = [audit_line(ln, policy, model) for ln in lines if ln.strip()]
     _fleet_checks(results, policy)
     results.sort(key=CallResult.sort_key)

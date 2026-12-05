@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -54,6 +55,38 @@ class CallView:
 
     def agent_turns(self) -> list[Turn]:
         return [t for t in self.turns if t.speaker == "agent"]
+
+
+def _mask_runs(text: str, policy: Policy) -> str:
+    def mask(m: re.Match) -> str:
+        digits = re.sub(r"\D", "", m.group(0))
+        if len(digits) < policy.pii.min_digits:
+            return m.group(0)
+        return "*" * (len(digits) - 4) + digits[-4:]
+    return policy.rx_digit_run.sub(mask, text)
+
+
+def _has_long_run(text: str, policy: Policy) -> bool:
+    return any(len(re.sub(r"\D", "", m.group(0))) >= policy.pii.min_digits
+               for m in policy.rx_digit_run.finditer(text))
+
+
+def redact(text: str, policy: Policy) -> str:
+    """Mask digit runs long enough to be card / ID numbers (all but the last 4).
+    Spelled-out digits ("four one one one ...") only show up after normalisation;
+    in that case the normalised text is returned, masked."""
+    if not any(ch.isdigit() for ch in text) and not _has_long_run(normalize(text), policy):
+        return text
+    masked = _mask_runs(text, policy)
+    if not _has_long_run(normalize(masked), policy):
+        return masked
+    return _mask_runs(normalize(text), policy)
+
+
+def quote(text: str, policy: Policy, limit: int = 120) -> str:
+    """Evidence snippet of a turn: redacted first, then truncated, so truncation
+    can never leave a partial (and therefore unmasked) number."""
+    return repr(redact(text, policy)[:limit])
 
 
 def run_rules(view: CallView, policy: Policy) -> list:

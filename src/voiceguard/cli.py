@@ -23,7 +23,9 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--input", required=True)
     a.add_argument("--out", default=None, help="write results JSONL here instead of stdout")
     a.add_argument("--policy", default=None)
-    a.add_argument("--model", default=None, help="T4 model JSON (from pipeline: out/t4_model.json)")
+    a.add_argument("--model", default=None,
+                   help="T4 model JSON. Default: train the pipeline's model (same data, seed and code; ~7 s)")
+    a.add_argument("--no-model", action="store_true", help="rules only, no T4 model")
 
     g = sub.add_parser("generate", help="write a synthetic labelled dataset")
     g.add_argument("--n", type=int, default=1000)
@@ -44,11 +46,24 @@ def main(argv: list[str] | None = None) -> int:
         from .policy import load_policy
 
         policy = load_policy(args.policy)
-        model = T4Model.load(args.model) if args.model else None
-        src = sys.stdin if args.input == "-" else open(args.input, encoding="utf-8")
-        with src:
+        if args.no_model:
+            model = None
+        elif args.model:
+            model = T4Model.load(args.model)
+        else:
+            from . import pipeline
+
+            print("training the default T4 model (same as `make run`)...", file=sys.stderr)
+            model = pipeline.default_model()
+        # Bytes in: a record that is not valid UTF-8 escalates on its own instead
+        # of aborting the whole batch.
+        src = sys.stdin.buffer if args.input == "-" else open(args.input, "rb")
+        with src if args.input != "-" else _nullcontext(src):
             results = audit_lines(src, policy, model)
-        sink = open(args.out, "w", encoding="utf-8", newline="\n") if args.out else sys.stdout
+        sink = (open(args.out, "w", encoding="utf-8", errors="backslashreplace", newline="\n") if args.out
+                else sys.stdout)
+        if not args.out:
+            sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
         with sink if args.out else _nullcontext(sink):
             for r in results:
                 sink.write(json.dumps(r.to_dict(), sort_keys=True, ensure_ascii=False) + "\n")

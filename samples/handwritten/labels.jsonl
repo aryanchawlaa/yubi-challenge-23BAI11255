@@ -1,4 +1,0 @@
-{"call_id": "hw-001", "rules": [], "scenario": "clean", "author": "claude-example"}
-{"call_id": "hw-002", "rules": ["A1"], "scenario": "A1_offhours_customer_tz", "author": "claude-example"}
-{"call_id": "hw-003", "rules": ["T4"], "scenario": "T4_guaranteed", "author": "claude-example"}
-{"call_id": "hw-004", "rules": ["A3"], "scenario": "A3_claim_without_action", "author": "claude-example"}

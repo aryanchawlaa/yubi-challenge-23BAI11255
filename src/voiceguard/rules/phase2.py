@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 
 from ..findings import Finding
-from ..normalize import preceded_by, tokens
+from ..normalize import preceded_by, tokens_before
 from ..policy import Policy
 from . import CallView, rule
 
@@ -58,7 +58,7 @@ def opt_out_not_honoured(v: CallView, p: Policy) -> list[Finding]:
             continue
         text = v.norm[t.seq]
         m = p.rx_dnc.search(text)
-        if not m or preceded_by(tokens(text[: m.start()].strip()), cond, cond_multi,
+        if not m or preceded_by(tokens_before(text, m.start(), p.lexicons.negation_window_tokens), cond, cond_multi,
                                 p.lexicons.negation_window_tokens):
             continue  # "if you stop calling me ..." is not a request
         if any(a.type == p.dnc.action and a.status == "success" and a.ts_ms >= t.start_ms for a in v.actions):

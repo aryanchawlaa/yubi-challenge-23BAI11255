@@ -117,6 +117,20 @@ def tokens(norm_text: str) -> list[str]:
     return norm_text.split(" ") if norm_text else []
 
 
+LOOKBACK_CHARS_PER_TOKEN = 32
+
+
+def tokens_before(norm_text: str, end: int, window: int) -> list[str]:
+    """Tokens before position ``end``, reading back at most a bounded number of
+    characters. Callers only look at the last ``window`` tokens, so tokenising
+    the whole prefix made each match O(len(text)) and long turns quadratic."""
+    start = max(0, end - LOOKBACK_CHARS_PER_TOKEN * (window + 1))
+    toks = tokens(norm_text[start:end].strip())
+    if start > 0 and toks:
+        toks = toks[1:]  # the first token may have been cut in half
+    return toks
+
+
 _CLAUSE_BREAKS = {".", ",", ";", ":", "!", "?", "but", "however", "although"}
 
 

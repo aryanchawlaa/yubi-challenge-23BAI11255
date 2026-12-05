@@ -11,11 +11,12 @@ well defined across them.
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Literal
+from datetime import datetime, timedelta, timezone
+from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import (
+    AfterValidator,
     AwareDatetime,
     BaseModel,
     ConfigDict,
@@ -25,6 +26,19 @@ from pydantic import (
 )
 
 _STRICT = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+
+
+def _convertible(dt: datetime) -> datetime:
+    """Reject timestamps that overflow when moved to UTC or any customer timezone
+    (e.g. 0001-01-01T00:00:00+14:00)."""
+    try:
+        (dt.astimezone(timezone.utc) - timedelta(days=2)) + timedelta(days=4)
+    except OverflowError as e:
+        raise ValueError("timestamp out of range once converted to UTC") from e
+    return dt
+
+
+SafeDatetime = Annotated[AwareDatetime, AfterValidator(_convertible)]
 
 ActionType = Literal[
     "verify_identity",
@@ -40,9 +54,9 @@ class ContactRequest(BaseModel):
     """A borrower's logged request to be called at a specific time (A1 exception)."""
 
     model_config = _STRICT
-    logged_at: AwareDatetime
-    window_start: AwareDatetime
-    window_end: AwareDatetime
+    logged_at: SafeDatetime
+    window_start: SafeDatetime
+    window_end: SafeDatetime
 
 
 class Customer(BaseModel):
@@ -86,7 +100,7 @@ class Call(BaseModel):
     call_id: str = Field(min_length=1)
     agent_id: str = Field(min_length=1)
     campaign: Literal["collections", "wealth"]
-    started_at: AwareDatetime  # naive timestamps are rejected: local time would be ambiguous
+    started_at: SafeDatetime  # naive timestamps are rejected: local time would be ambiguous
     customer: Customer
     turns: tuple[Turn, ...]
     actions: tuple[Action, ...] = ()
