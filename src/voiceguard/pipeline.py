@@ -44,7 +44,7 @@ def train_t4(lines: list[str], labels: list[dict], seed: int) -> T4Model:
             if t.speaker == "agent":
                 texts.append(normalize(t.text))
                 ys.append(int(t.seq in lab.get(cid, ())))
-    model, _ = train(texts, ys, seed=seed)
+    model = train(texts, ys, seed=seed)
     return model
 
 

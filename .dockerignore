@@ -1,0 +1,9 @@
+*
+!requirements.lock
+!pyproject.toml
+!policies.yaml
+!src/
+!tests/
+!samples/
+**/__pycache__
+**/*.pyc

@@ -1,0 +1,37 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  make-run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Clean no-cache build + tests + pipeline (must finish within 180 s)
+        run: |
+          start=$(date +%s)
+          make run-clean
+          elapsed=$(( $(date +%s) - start ))
+          echo "make run-clean took ${elapsed}s"
+          echo "### make run-clean: ${elapsed}s (budget 180s)" >> "$GITHUB_STEP_SUMMARY"
+          test "$elapsed" -le 180
+
+      - name: Upload report and metrics
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: voiceguard-out
+          path: |
+            out/report.html
+            out/metrics.json
+            out/bench.json
+            out/heldout_violations.jsonl
+          if-no-files-found: warn
