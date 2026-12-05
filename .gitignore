@@ -1,0 +1,28 @@
+# Challenge brief: never commit (covers re-downloads like "(2).pdf")
+VIT X Yubi Assignment*.pdf
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.hypothesis/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# Generated run outputs
+out/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Private defense prep (never commit)
+DEFENSE_NOTES.md

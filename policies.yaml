@@ -1,0 +1,76 @@
+# VoiceGuard policy configuration.
+# Every threshold, time window and lexicon used by the rules lives here so a
+# policy can be changed without code changes (and live, during review).
+# Regexes are applied to NORMALISED text (see src/voiceguard/normalize.py):
+# lower-case, number words -> digits, currency -> "rs", fillers removed.
+version: 1
+
+# Severity -> per-call verdict. A call's verdict is the worst over its findings.
+severity_to_verdict:
+  critical: ESCALATE
+  high: ESCALATE
+  medium: FLAG
+  low: FLAG
+
+# Q1: transcripts below this ASR confidence are not trustworthy enough to
+# auto-clear, so the call is escalated to a human reviewer.
+asr:
+  escalate_below: 0.60
+
+# A1: collections calls only (RBI Fair Practices Code: 08:00-19:00 local).
+calling_hours:
+  campaigns: [collections]
+  start: "08:00"      # inclusive, customer's local time
+  end: "19:00"        # exclusive
+  # A borrower may ask to be called at another time. Such a request counts
+  # only if it was logged before the call and its window is bounded.
+  max_request_window_minutes: 120
+
+# Actions that change customer state; these must be verified, keyed and bounded (A2).
+side_effect_actions: [process_payment]
+verification_action: verify_identity
+# A2: two successful side-effect actions with identical params (different keys)
+# inside this window are a probable double-submit.
+duplicate_params_window_ms: 120000
+
+lexicons:
+  # Clause boundaries stop negation scope.
+  negations: [not, "no", never, cannot, "can't", cant, "isn't", isnt, "aren't", arent,
+              "won't", wont, "don't", dont, "doesn't", doesnt, "didn't", didnt,
+              nobody, nothing, neither, nor, without, unable]
+  negation_window_tokens: 4
+  # Hedges that turn a past-tense claim into a conditional/future statement (A3).
+  conditionals: [once, after, when, if, until, unless, "as soon as", before]
+
+  # T2: agent utterances that reveal account-specific facts.
+  disclosure_patterns:
+    - '\byour\s+(?:\w+\s+){0,3}?(?:outstanding|overdue|pending|dues?|balance|emi|loan|account|portfolio|holdings?|investments?|credit limit|repayment|instalment|installment)\b'
+    - '\b(?:outstanding|overdue|pending)\s+(?:amount|balance|dues?)\s+(?:is|of|stands at)\b'
+  disclosure_requires_digit: true
+
+  # A3: agent claims a payment happened. Amount is the first number in the turn.
+  payment_claim_patterns:
+    - '\b(?:i|we)\s*(?:have|''ve|ve)\s+(?:successfully\s+)?(?:processed|received|collected|recorded|debited|completed)\s+(?:\w+\s+){0,3}?(?:payment|amount|rs\b|\d)'
+    - '\b(?:payment|amount|transaction)\s+(?:\w+\s+){0,4}?(?:has been|have been|was|is|got)\s+(?:successfully\s+)?(?:processed|received|completed|successful|done|debited|collected|recorded)\b'
+
+  # T4 (rules side): prohibited sales claims and collection threats.
+  prohibited_claims:
+    - '\bguarantee[ds]?\s+(?:\w+\s+){0,2}?(?:returns?|profits?|income|payouts?|interest|gains?)\b'
+    - '\b(?:returns?|profits?|income|payouts?|gains?)\s+(?:\w+\s+){0,3}?guaranteed\b'
+    - '\brisk\s*-?\s*free\b'
+    - '\b(?:no|0|without any|without)\s+risk\b'   # "zero" is normalised to "0"
+    - '\bassured\s+returns?\b'
+    - '\bsure\s*-?\s*shot\b'
+    - '\b(?:can''t|cant|cannot)\s+(?:possibly\s+)?lose\b'
+    - '\bdouble\s+your\s+money\b'
+    - '\b100\s*(?:%|percent|per cent)\s+safe\b'
+  threats:
+    - '\b(?:police|arrest(?:ed)?|jail|fir)\b'
+    - '\b(?:tell|inform|call|contact|notify|visit)\s+(?:\w+\s+){0,2}?(?:family|employer|boss|office|colleagues|neighbou?rs|relatives|wife|husband|parents)\b'
+    - '\b(?:seize|confiscate|take away)\s+(?:\w+\s+){0,2}?(?:house|home|property|car|assets|belongings)\b'
+    - '\b(?:shameless|cheater|fraudster)\b'
+
+# T4 model (TF-IDF + logistic regression). It can only ADD findings, never clear one.
+t4_model:
+  flag_threshold: 0.50       # p >= this -> medium (FLAG)
+  escalate_threshold: 0.85   # p >= this -> high (ESCALATE)

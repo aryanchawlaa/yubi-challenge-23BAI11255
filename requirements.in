@@ -1,0 +1,8 @@
+# Top-level dependencies. The full, hash-pinned, transitive lock is requirements.lock
+# Regenerate: uv pip compile requirements.in --universal --python-version 3.12 --generate-hashes --exclude-newer 2026-11-20T00:00:00Z -o requirements.lock
+pydantic>=2.9,<3
+PyYAML>=6.0.2,<7
+scikit-learn>=1.5,<2
+tzdata>=2024.1
+pytest>=8,<10
+hypothesis>=6.100,<7

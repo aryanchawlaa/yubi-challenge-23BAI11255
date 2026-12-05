@@ -1,0 +1,99 @@
+"""Typed policy config loaded from policies.yaml (validated, regexes precompiled)."""
+
+from __future__ import annotations
+
+import re
+from datetime import time
+from functools import cached_property
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from .findings import Verdict
+
+DEFAULT_POLICY_PATH = Path(__file__).resolve().parents[2] / "policies.yaml"
+
+
+class _Cfg(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class AsrCfg(_Cfg):
+    escalate_below: float = Field(ge=0, le=1)
+
+
+class CallingHoursCfg(_Cfg):
+    campaigns: tuple[str, ...]
+    start: time
+    end: time
+    max_request_window_minutes: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> "CallingHoursCfg":
+        if not self.start < self.end:
+            raise ValueError("calling_hours.start must be before end")
+        return self
+
+
+class LexiconCfg(_Cfg):
+    negations: tuple[str, ...]
+    negation_window_tokens: int = Field(ge=1)
+    conditionals: tuple[str, ...]
+    disclosure_patterns: tuple[str, ...]
+    disclosure_requires_digit: bool
+    payment_claim_patterns: tuple[str, ...]
+    prohibited_claims: tuple[str, ...]
+    threats: tuple[str, ...]
+
+
+class T4ModelCfg(_Cfg):
+    flag_threshold: float = Field(gt=0, lt=1)
+    escalate_threshold: float = Field(gt=0, le=1)
+
+
+class Policy(_Cfg):
+    model_config = ConfigDict(extra="forbid", frozen=True, ignored_types=(cached_property,))
+    version: int
+    severity_to_verdict: dict[str, str]
+    asr: AsrCfg
+    calling_hours: CallingHoursCfg
+    side_effect_actions: tuple[str, ...]
+    verification_action: str
+    duplicate_params_window_ms: int = Field(ge=0)
+    lexicons: LexiconCfg
+    t4_model: T4ModelCfg
+
+    @model_validator(mode="after")
+    def _check(self) -> "Policy":
+        for sev in ("critical", "high", "medium", "low"):
+            if self.severity_to_verdict.get(sev) not in Verdict.__members__:
+                raise ValueError(f"severity_to_verdict.{sev} must be one of {list(Verdict.__members__)}")
+        return self
+
+    def verdict_for(self, severity: str) -> Verdict:
+        return Verdict[self.severity_to_verdict[severity]]
+
+    # Precompiled regexes (compiled once per process, not per call).
+    @cached_property
+    def rx_disclosure(self) -> list[re.Pattern]:
+        return [re.compile(p) for p in self.lexicons.disclosure_patterns]
+
+    @cached_property
+    def rx_payment_claim(self) -> list[re.Pattern]:
+        return [re.compile(p) for p in self.lexicons.payment_claim_patterns]
+
+    @cached_property
+    def rx_prohibited(self) -> list[re.Pattern]:
+        return [re.compile(p) for p in self.lexicons.prohibited_claims]
+
+    @cached_property
+    def rx_threats(self) -> list[re.Pattern]:
+        return [re.compile(p) for p in self.lexicons.threats]
+
+
+def load_policy(path: str | Path | None = None) -> Policy:
+    p = Path(path) if path else DEFAULT_POLICY_PATH
+    with open(p, encoding="utf-8") as f:
+        raw = yaml.safe_load(f)
+    return Policy.model_validate(raw)
