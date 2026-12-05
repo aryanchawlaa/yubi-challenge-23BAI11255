@@ -111,13 +111,16 @@ def select_hyperparams(texts, labels, weights, seed: int) -> tuple[float, float,
     """Leave-templates-out CV on TRAIN data only. Whole phrasings are held out
     per fold, which estimates generalisation to unseen wording (the failure
     mode that matters). Picks (C, flag threshold) by weighted out-of-fold F1."""
-    from sklearn.model_selection import GroupKFold
+    from sklearn.model_selection import StratifiedGroupKFold
 
     groups = [template_group(t) for t in texts]
     cv: dict = {}
     for C in C_GRID:
         oof = [0.0] * len(texts)
-        for tr, te in GroupKFold(n_splits=5).split(texts, labels, groups):
+        # Stratified: plain GroupKFold assigns groups by size only and can put every
+        # positive template in one fold, leaving a single-class training split.
+        folds = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=seed)
+        for tr, te in folds.split(texts, labels, groups):
             vec, clf = _fit([texts[i] for i in tr], [labels[i] for i in tr], [weights[i] for i in tr], C, seed)
             for i, p in zip(te, clf.predict_proba(vec.transform([texts[i] for i in te]))[:, 1]):
                 oof[i] = float(p)
