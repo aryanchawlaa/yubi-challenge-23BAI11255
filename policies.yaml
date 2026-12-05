@@ -32,6 +32,9 @@ verification_action: verify_identity
 # A2: two successful side-effect actions with identical params (different keys)
 # inside this window are a probable double-submit.
 duplicate_params_window_ms: 120000
+# Post-test policy change (after scenario C5): a probable double charge goes to a
+# human now (high -> ESCALATE). Was medium (FLAG) up to commit 1d53df7.
+duplicate_params_severity: high
 
 lexicons:
   # Clause boundaries stop negation scope.

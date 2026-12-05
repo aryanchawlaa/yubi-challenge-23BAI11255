@@ -92,6 +92,18 @@ def test_a2_duplicate_params_window():
     assert "A2.DUPLICATE_PARAMS" not in codes(far)
 
 
+def test_a2_duplicate_params_escalates():
+    """Post-test policy change: a probable double charge goes to a human now."""
+    r = run(make(actions=acts(_pay(3, 14000 + 60_000, 5000, "other"))))
+    assert r.verdict == Verdict.ESCALATE
+
+
+def test_a2_duplicate_params_ignores_failed_retry():
+    a = acts(_pay(3, 14000 + 60_000, 5000, "other"))
+    a[-1]["status"] = "failed"
+    assert "A2.DUPLICATE_PARAMS" not in codes(make(actions=a))
+
+
 @pytest.mark.parametrize("key", [None, "", "   "])
 def test_a2_missing_key(key):
     a = copy.deepcopy(BASE["actions"])

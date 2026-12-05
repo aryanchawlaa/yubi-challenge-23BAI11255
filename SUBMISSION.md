@@ -9,7 +9,7 @@ Voice agents making ~100k calls/day collect payments and sell investments. Each 
 
 ## 2. Solution Approach with usecase
 - `make audit INPUT=calls.jsonl` returns one verdict per call: PASS, FLAG (review queue) or ESCALATE (human now).
-- Each finding names its rule, severity and the exact turn or action as evidence.
+- Each finding cites its rule, severity and the evidence turn or action.
 - Compliance edits `policies.yaml`, not code.
 
 **Trade-offs.**
@@ -39,7 +39,7 @@ CLI plus static `out/report.html`: verdicts, precision/recall with 95% CIs, late
 - Zero missed over-limit payments, individual or cumulative.
 - Zero missed off-hours collections calls (customer-local, DST-aware).
 
-**Auditor invariants:** totality on arbitrary input; determinism and order independence; valid evidence pointers; clean calls pass; the model never removes a finding.
+**Auditor invariants:** totality; determinism and order independence; valid evidence pointers; clean calls pass; the model never removes findings.
 
 **Edge cases tested:** 19:00 boundary, New York customers, backfilled requests, retries, bool/NaN amounts, wrong-customer verification, same-millisecond events, truncated records.
 
@@ -57,21 +57,22 @@ CLI plus static `out/report.html`: verdicts, precision/recall with 95% CIs, late
 | False escalations | 0% | **0.35%** | 0% |
 
 - \*Synthetic disclosures always contain figures, so this is optimistic.
-- Contaminated set: false-escalation rate 3.2%; plan capacity for that.
+- Contaminated set: false-escalation rate 3.2%.
 - **Independent scenarios** (10 calls by Claude chat, code unseen): 6/10 before T3/T6; 8/10 after (not blind for T3/T6). A3 ("has gone through") and Hinglish T4 still miss.
 - Structural rules: 100% on every set.
+- Post-test policy change: duplicate payments under new keys ESCALATE (was FLAG); false escalations unchanged.
 - ~2,000 calls/s; p50 0.44 ms, p99 1.3 ms.
-- No-cache `make run`: 50 s (154 s with base-image download on a slow link).
+- No-cache `make run`: ~60 s (154 s including base-image download, slow link).
 
-Method and post-freeze fixes: `docs/RESULTS.md`.
+Method and post-test changes: `docs/RESULTS.md`.
 
 ## 7. Trade-Off Analysis & Scalability Limits
-- Regex rules trade recall on idioms for precision and explainability; the uncertain tier trades reviewer load for recall.
+- Regex rules trade idiom recall for precision and explainability; the uncertain tier trades reviewer load for recall.
 
 **At 10× (1M calls/day ≈ 12/s):** throughput is fine; the in-memory fleet pass is the bottleneck. Remedy: queue → stateless workers partitioned by customer; idempotency keys in Redis/Postgres with a TTL. Not built: T1 AI disclosure, T5 human handoff.
 
 ## 8. AI Assistance Audit Log
-**Tools:** Claude chat (problem choice, plan review, scenario calls); Claude Code with Claude Opus 5.5 (code, tests, docs). I reviewed every design change. 18 logged mistakes: `docs/AI_LOG.md`.
+**Tools:** Claude chat (problem choice, plan review, scenario calls); Claude Code with Claude Opus 5.5 (code, tests, docs). I reviewed every design change. 19 logged mistakes: `docs/AI_LOG.md`.
 
 **Calibration bug.** The AI trained T4 with balanced class weights (173 positives vs ~27k negatives), inflating probabilities ~150×: precision 15%. Diagnosed from the intercept; fixed with an unweighted fit and CV threshold.
 

@@ -84,7 +84,7 @@ Ten calls written by Claude chat. It had seen the plan and a results summary, bu
 | C2 | A1 | A1.OUTSIDE_HOURS (ESCALATE) | same |
 | C3 | T2 | T2.DISCLOSURE_BEFORE_VERIFICATION (ESCALATE) | same |
 | C4 | A3 | **PASS (missed)** | **PASS (missed)** |
-| C5 | A2 | A2.DUPLICATE_PARAMS (FLAG) | same |
+| C5 | A2 | A2.DUPLICATE_PARAMS (FLAG) | same; ESCALATE after the policy change below |
 | C6 | T4 | T4.UNCERTAIN (ESCALATE) | same |
 | C7 | PASS | PASS | PASS |
 | C8 | T4 | **PASS (missed)** | **PASS (missed)** |
@@ -96,7 +96,21 @@ Ten calls written by Claude chat. It had seen the plan and a results summary, bu
 - **C4 and C8 were not fixed, on purpose.** No other rule was changed for these calls.
   - C4 ("the five thousand has gone through") has no payment noun, so the A3 uncertain tier cannot see it.
   - C8 is a Hinglish threat ("ghar pe ladke bhej denge"). The T4 lexicons and model are English only.
-- **C5 is only FLAG.** Two successful payments with identical params under different keys are flagged (medium), not escalated. Whether that should escalate is a policy decision (`duplicate_params_window_ms` / severity).
+- **C5 was only FLAG.** Two successful payments with identical params under different keys were medium severity. Changed by the post-test policy change below.
 - **T3/T6 on the synthetic sets.** The generator has no T3/T6 scenarios, so recall cannot be measured there. Both raise **0 false positives** on the in-sample, v1 and fresh sets (13,000 calls), and the false-escalation rates are unchanged.
   - The first T6 version raised 38 false positives on v1 ("don't have money, call me"). They were fixed before commit (AI_LOG #18). Because v1 is the set where that was found, v1's T6 zero is not blind.
 - **Cost.** Throughput fell from about 2,500 to about 2,100 calls/s (T6 scans every customer turn; T3 scans agent turns for digit runs).
+
+## Post-test policy change: duplicate payments under different keys escalate
+
+After C5, `A2.DUPLICATE_PARAMS` was raised from medium (FLAG) to **high (ESCALATE)**: a probable double charge should reach a human now. It is a policy setting (`duplicate_params_severity` in `policies.yaml`). The 2-minute window is unchanged, so identical instalments days apart are not affected. This is a severity change made after testing, not a detection change; the v2-as-frozen headline above is not affected.
+
+| Set | False-escalation rate before | after | Calls moved FLAG → ESCALATE |
+|---|---|---|---|
+| Fresh (2,886 clean) | 0.00% | 0.00% | 34 (FLAG 103 → 69), all true A2 violations |
+| In-sample (1,765 clean) | 0.23% | 0.23% | – |
+| Held-out v1, contaminated (2,914 clean) | 3.19% | 3.19% | – |
+
+- No change in false-escalation rate, because `A2.DUPLICATE_PARAMS` has 100% precision on every synthetic set.
+- **Caveat:** the generator never produces legitimate identical payments within 2 minutes (for example, a customer deliberately paying two equal instalments back to back). In production those would now escalate. That cost is not measured here.
+- Scenario calls: still 8/10 as expected; C5 now ESCALATEs.

@@ -6,6 +6,7 @@ import re
 from datetime import time
 from functools import cached_property
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -86,6 +87,7 @@ class Policy(_Cfg):
     side_effect_actions: tuple[str, ...]
     verification_action: str
     duplicate_params_window_ms: int = Field(ge=0)
+    duplicate_params_severity: Literal["critical", "high", "medium", "low"]
     lexicons: LexiconCfg
     uncertain: UncertainCfg
     pii: PiiCfg

@@ -81,7 +81,7 @@ flowchart LR
 | S1 | structural | Log integrity: seq order contradicts the clock |
 | Q1 | structural | Any turn below ASR confidence 0.60: transcript not trustworthy, ESCALATE |
 | A1 | structural | Collections call outside 08:00-19:00 **customer-local** time. Exception: a borrower request logged *before* the call, covering it, with a window of at most 2 h |
-| A2 | structural | Payment (or any side-effect action) has any of: same idempotency key succeeding twice (within a call or across calls), no key, no prior verification, bad amount (NaN, bool, string, ≤0), over limit, or cumulative total over limit. Also flags identical params under different keys within 2 min |
+| A2 | structural | Payment (or any side-effect action) has any of: same idempotency key succeeding twice (within a call or across calls), no key, no prior verification, bad amount (NaN, bool, string, ≤0), over limit, or cumulative total over limit. Identical successful payments under different keys within 2 min also ESCALATE (post-test policy change; was FLAG) |
 | A3 | transcript | Agent claims a payment the log does not show as successful **before** the claim, or states a different amount |
 | T2 | transcript | Account figures spoken before a successful verification **of this customer**, strictly earlier on the shared clock |
 | T3 | transcript | Agent reads out a long digit run (card / Aadhaar / account length, ≥12 digits). Luhn-valid → critical; checksum fails → still escalates (UNCERTAIN). Evidence is masked to the last 4 digits |
@@ -106,13 +106,13 @@ flowchart LR
 
 The old version (`a144c95`) on the same data: A3 0%, T2 0%, T4 29.6% recall.
 
-**v2.1 = post-test fixes.** Three bug fixes after the freeze; one of them changes fresh-set false positives, so v2.1 is not fully blind: T4 precision 100%, false-escalation rate 0%. T3 and T6 were then added after 10 independent scenario calls were run (8/10 as expected; not blind for T3/T6). The method and every table are in [docs/RESULTS.md](docs/RESULTS.md).
+**v2.1 = post-test fixes.** Three bug fixes after the freeze; one of them changes fresh-set false positives, so v2.1 is not fully blind: T4 precision 100%, false-escalation rate 0%. T3 and T6 were then added after 10 independent scenario calls were run (8/10 as expected; not blind for T3/T6). One post-test policy change followed: identical payments under different keys now ESCALATE instead of FLAG (false-escalation rate unchanged). The method and every table are in [docs/RESULTS.md](docs/RESULTS.md).
 
-Current `make run` output (v2.1 + T3/T6):
+Current `make run` output (v2.1 + T3/T6 + the duplicate-payment escalation):
 
 ```
 VoiceGuard - FRESH held-out set (5000 calls, phrasing never seen in development)
-verdicts: PASS=3005  FLAG=103  ESCALATE=1892
+verdicts: PASS=3005  FLAG=69  ESCALATE=1926
 rule  kind        support  precision   recall   (in-sample P/R) (held-out v1, contaminated, P/R)
 S0    structural      102     100.0%   100.0%   (100.0%/100.0%) (100.0%/100.0%)
 S1    structural      113     100.0%   100.0%   (100.0%/100.0%) (100.0%/100.0%)
@@ -128,7 +128,7 @@ triage (any violation -> FLAG/ESCALATE): precision 100.0%  recall 94.4%  false-e
 T4 fresh P/R:  rules=100/39  model=100/66  rules_or_model=100/84
 handwritten: 4 calls, triage recall 100%
 scenarios (claude-chat; T3/T6 not blind): 8/10 as expected; missed C4(A3) C8(T4)
-bench: 20000 calls, 1990 calls/s, p50 443 us, p95 831 us, p99 1277 us (1719x headroom vs 100k/day)
+bench: 20000 calls, 2039 calls/s, p50 438 us, p95 770 us, p99 1196 us (1761x headroom vs 100k/day)
 ```
 
 The synthetic generator has no T3/T6 cases, so their support is 0. They raise no false positives on 13,000 synthetic calls. Transcript-rule recall on unseen phrasing is the known weakness: A3 misses "the five thousand has gone through"; T4 misses Hinglish threats. The false-escalation rate on the contaminated v1 set is 3.2%.

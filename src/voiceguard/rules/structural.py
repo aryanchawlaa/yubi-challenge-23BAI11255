@@ -114,7 +114,8 @@ def side_effects(v: CallView, p: Policy) -> list[Finding]:
             if (a.type == b.type and a.idempotency_key != b.idempotency_key
                     and _canon(a.params) == _canon(b.params)
                     and a.ts_ms - b.ts_ms <= p.duplicate_params_window_ms):
-                out.append(Finding(cid, "A2", "A2.DUPLICATE_PARAMS", "action", a.seq, "medium",
+                out.append(Finding(cid, "A2", "A2.DUPLICATE_PARAMS", "action", a.seq,
+                                   p.duplicate_params_severity,
                                    f"identical {a.type} to action {b.seq} within "
                                    f"{p.duplicate_params_window_ms} ms under a different key"))
                 break
