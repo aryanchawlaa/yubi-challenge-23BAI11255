@@ -224,10 +224,13 @@ def _fleet_checks(results: list[CallResult], policy: Policy) -> None:
     for r in results:
         for k, _ in r._keys:
             by_key[k].add(r.call_id)
+    # Sort each shared key's call ids once (not once per call: that was quadratic).
+    shared = {k: sorted(ids) for k, ids in by_key.items() if len(ids) > 1}
     for r in results:
         for k, seq in r._keys:
-            if len(by_key[k]) > 1:
-                others = sorted(by_key[k] - {r.call_id})
+            if k in shared:
+                # == sorted(by_key[k] - {r.call_id})[:3]: r's id occurs at most once
+                others = [c for c in shared[k][:4] if c != r.call_id]
                 r.findings.append(Finding(r.call_id, "A2", "A2.DUPLICATE_KEY_CROSS_CALL", "action", seq,
                                           "critical", f"idempotency key {k!r} also succeeded in {others[:3]}"))
     for r in results:

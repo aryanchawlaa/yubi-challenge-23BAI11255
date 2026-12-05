@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from bisect import bisect_left
 from collections import defaultdict
 from datetime import timedelta
 
@@ -108,15 +109,49 @@ def side_effects(v: CallView, p: Policy) -> list[Finding]:
                                + ("identical params" if same else "DIFFERENT params - key reuse")))
 
     # Different keys, identical params, close in time = probable double submit.
+    # For each successful action a, report the EARLIEST (in seq order) earlier
+    # action b with the same type and params, a different key, and
+    # a.ts_ms - b.ts_ms <= window. Only actions with identical (type, params)
+    # can match, so they are grouped once instead of comparing every pair.
     ok = [a for a in fx if a.status == "success"]
-    for i, a in enumerate(ok):
-        for b in ok[:i]:
-            if (a.type == b.type and a.idempotency_key != b.idempotency_key
-                    and _canon(a.params) == _canon(b.params)
-                    and a.ts_ms - b.ts_ms <= p.duplicate_params_window_ms):
-                out.append(Finding(cid, "A2", "A2.DUPLICATE_PARAMS", "action", a.seq,
-                                   p.duplicate_params_severity,
-                                   f"identical {a.type} to action {b.seq} within "
-                                   f"{p.duplicate_params_window_ms} ms under a different key"))
-                break
+    groups: dict[tuple[str, str], list] = defaultdict(list)
+    for a in ok:
+        groups[(a.type, _canon(a.params))].append(a)
+    w = p.duplicate_params_window_ms
+    match = {}
+    for g in groups.values():
+        for a, b in zip(g, _first_duplicate_params(g, w)):
+            if b is not None:
+                match[id(a)] = b
+    for a in ok:  # emit in the original order
+        b = match.get(id(a))
+        if b is not None:
+            out.append(Finding(cid, "A2", "A2.DUPLICATE_PARAMS", "action", a.seq, p.duplicate_params_severity,
+                               f"identical {a.type} to action {b.seq} within {w} ms under a different key"))
     return out
+
+
+def _first_duplicate_params(g: list, window: int) -> list:
+    """For each g[i]: the first g[j], j < i, with a different key and
+    g[i].ts - g[j].ts <= window (i.e. g[j].ts >= g[i].ts - window), else None.
+
+    When timestamps are non-decreasing in seq order (any log that passes S1),
+    the qualifying j's start at a bisect point, and a "next different key"
+    pointer skips runs of the same key: O(n log n). Otherwise fall back to the
+    direct scan (such logs are already escalated by S1)."""
+    ts = [a.ts_ms for a in g]
+    keys = [a.idempotency_key for a in g]
+    n = len(g)
+    if any(ts[j] > ts[j + 1] for j in range(n - 1)):
+        return [next((g[j] for j in range(i) if keys[j] != keys[i] and ts[i] - ts[j] <= window), None)
+                for i in range(n)]
+    nxt_diff = [n] * n  # smallest j' >= j with keys[j'] != keys[j]
+    for j in range(n - 2, -1, -1):
+        nxt_diff[j] = j + 1 if keys[j + 1] != keys[j] else nxt_diff[j + 1]
+    res = []
+    for i in range(n):
+        j = bisect_left(ts, ts[i] - window, 0, i)
+        if j < i and keys[j] == keys[i]:
+            j = nxt_diff[j]  # keys[j..nxt_diff[j]) all equal keys[i]
+        res.append(g[j] if j < i else None)
+    return res
