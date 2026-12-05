@@ -6,7 +6,7 @@
 
 **GitHub Repository Link:** https://github.com/aryanchawlaa/yubi-challenge-23BAI11255
 
-**Target Commit Hash:** TBD
+**Target Commit Hash:** dd2c8e9
 
 ## 1. Problem Definition
 Voice agents making ~100k calls/day collect payments and sell investments. Each call's transcript and action log are audited: exact where evidence is structured, measured where interpreted; doubt goes to a human.
@@ -66,7 +66,7 @@ CLI plus static `out/report.html`: verdicts, precision/recall with CIs, latency,
 - Contaminated set: false-escalation rate 3.2%.
 - Scenario calls (Claude chat; saw plan, not code): 6/10, then 8/10 with T3/T6 (not blind).
 - Post-test: duplicate payments under new keys ESCALATE (false escalations unchanged).
-- Per call: p50 0.47 ms, p99 1.6 ms. 100,000 calls in one batch: 50.7 s, peak RSS 524 MB.
+- Per call: p50 0.46 ms, p99 1.1 ms. 100,000 calls in one batch: 50.7 s, peak RSS 524 MB.
 - `make run-clean`, base image re-downloaded: 101 s at commit `130607b`.
 
 Method and all changes: `docs/RESULTS.md`.
