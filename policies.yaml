@@ -72,5 +72,5 @@ lexicons:
 
 # T4 model (TF-IDF + logistic regression). It can only ADD findings, never clear one.
 t4_model:
-  flag_threshold: 0.50       # p >= this -> medium (FLAG)
+  flag_threshold: null       # p >= this -> medium (FLAG); null = threshold chosen by leave-templates-out CV on train data
   escalate_threshold: 0.85   # p >= this -> high (ESCALATE)

@@ -48,7 +48,7 @@ class LexiconCfg(_Cfg):
 
 
 class T4ModelCfg(_Cfg):
-    flag_threshold: float = Field(gt=0, lt=1)
+    flag_threshold: float | None = Field(default=None, gt=0, lt=1)  # None = use the CV-selected threshold
     escalate_threshold: float = Field(gt=0, le=1)
 
 
@@ -90,6 +90,16 @@ class Policy(_Cfg):
     @cached_property
     def rx_threats(self) -> list[re.Pattern]:
         return [re.compile(p) for p in self.lexicons.threats]
+
+    @cached_property
+    def _combined(self) -> dict[int, re.Pattern]:
+        groups = (self.rx_disclosure, self.rx_payment_claim, self.rx_prohibited, self.rx_threats)
+        return {id(g): re.compile("|".join(f"(?:{r.pattern})" for r in g)) for g in groups}
+
+    def any_match(self, patterns: list[re.Pattern], text: str) -> bool:
+        """One scan with the alternation of a pattern group (pre-filter only)."""
+        rx = self._combined.get(id(patterns))
+        return True if rx is None else rx.search(text) is not None
 
 
 def load_policy(path: str | Path | None = None) -> Policy:

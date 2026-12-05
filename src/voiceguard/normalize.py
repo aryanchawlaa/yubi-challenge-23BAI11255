@@ -33,6 +33,7 @@ _REPEAT = {"double": 2, "triple": 3}
 _FILLERS = {"um", "umm", "uh", "uhh", "er", "erm", "hmm", "mm", "ah"}
 
 _TOKEN_RX = re.compile(r"[a-z]+(?:'[a-z]+)?|\d+(?:\.\d+)?|%|[.,;:!?]")
+_NUM_RX = re.compile(r"\d+(?:\.\d+)?")
 _FILLER_RX = re.compile(r",?\s*\b(?:" + "|".join(sorted(_FILLERS)) + r")\b\s*,?")
 _CURRENCY_RX = re.compile(r"₹|\brs\b\.?|\binr\b|\brupees?\b")
 
@@ -62,7 +63,7 @@ def _collapse_numbers(tokens: list[str]) -> list[str]:
     while i < n:
         tok = tokens[i]
         # "5 thousand", "2.5 lakh"
-        if re.fullmatch(r"\d+(?:\.\d+)?", tok) and i + 1 < n and tokens[i + 1] in _SCALES:
+        if i + 1 < n and tokens[i + 1] in _SCALES and _NUM_RX.fullmatch(tok):
             out.append(_fmt(float(tok) * _SCALES[tokens[i + 1]]))
             i += 2
             continue

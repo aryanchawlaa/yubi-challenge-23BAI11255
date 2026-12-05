@@ -30,6 +30,8 @@ def _conditional(text: str, m: re.Match, p: Policy) -> bool:
 
 
 def _first_live_match(text: str, patterns, p: Policy, *, allow_conditional: bool = True) -> re.Match | None:
+    if not p.any_match(patterns, text):  # fast reject: one combined regex scan
+        return None
     for rx in patterns:
         for m in rx.finditer(text):
             if _negated(text, m, p):

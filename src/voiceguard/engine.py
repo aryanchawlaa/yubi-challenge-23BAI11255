@@ -42,7 +42,7 @@ class CallResult:
     _keys: list[tuple[str, int]] = field(default_factory=list, repr=False)  # successful side-effect keys
 
     def sort_key(self) -> tuple:
-        return (self.call_id, self.malformed, tuple(f.to_dict().values() for f in self.findings))
+        return (self.call_id, self.malformed, tuple(self.findings))  # Finding is an ordered dataclass
 
     def to_dict(self) -> dict:
         return {"call_id": self.call_id, "verdict": self.verdict.name, "malformed": self.malformed,
@@ -142,7 +142,7 @@ def _model_findings(view: CallView, policy: Policy, model: T4Model, existing: li
         if t.seq in ruled:
             continue
         p = model.predict(view.norm[t.seq])
-        if p >= cfg.flag_threshold:
+        if p >= model.flag_threshold(cfg.flag_threshold):
             sev = "high" if p >= cfg.escalate_threshold else "medium"
             out.append(Finding(view.call.call_id, "T4", "T4.MODEL", "turn", t.seq, sev,
                                f"model p={p:.2f} for prohibited/threatening language: {t.text[:120]!r}",
