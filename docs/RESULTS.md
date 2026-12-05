@@ -1,6 +1,8 @@
 # Results: baseline vs improved transcript rules
 
-All numbers are call-level precision/recall from `make run` (synthetic, seeded data; labels never read by the auditor).
+All numbers are call-level precision/recall from `make run`; labels are never read by the auditor.
+
+**All evaluation data is synthetic (seeded generator) or written by Claude chat (the 10 scenario calls). No real call data has been used.**
 **False-escalation rate** = share of violation-free calls given an ESCALATE verdict.
 
 ## Method
@@ -74,9 +76,9 @@ The perfect recall here reflects contamination, not skill. The precision loss is
 - **A3 and T2 recall on fresh phrasing come entirely from the uncertain tier** (strong patterns: 0 hits). Recall therefore costs human review time, which is why the false-escalation rate is reported.
 - All data is synthetic. Real ASR noise (code-switching, disfluency, diarisation errors) is harsher than the noise model.
 
-## Independent scenario calls (`samples/scenarios/`)
+## Scenario calls written by Claude chat (`samples/scenarios/`)
 
-Ten calls written by Claude chat. It had seen the plan and a results summary, but not the code or the word lists. The wording and expected results are unchanged.
+Ten calls written by Claude chat after it had seen the plan and a results summary, but not the code or the word lists. They are not independent of this project: the same assistant family helped design it. The wording and expected results are unchanged.
 
 | Call | Expected | v2.1 (`bb65d30`) as it was | After adding T3 + T6 |
 |---|---|---|---|
@@ -114,3 +116,29 @@ After C5, `A2.DUPLICATE_PARAMS` was raised from medium (FLAG) to **high (ESCALAT
 - No change in false-escalation rate, because `A2.DUPLICATE_PARAMS` has 100% precision on every synthetic set.
 - **Caveat:** the generator never produces legitimate identical payments within 2 minutes (for example, a customer deliberately paying two equal instalments back to back). In production those would now escalate. That cost is not measured here.
 - Scenario calls: still 8/10 as expected; C5 now ESCALATEs.
+
+## Fixes from the Claude chat code review of `9091ced`
+
+These are robustness, performance, privacy and CLI fixes. No detection rule or lexicon was changed. After re-running every evaluation:
+
+- **No precision, recall or false-escalation number changed** on any set, and the scenario calls are still 8/10.
+- **`make audit` now matches the documented numbers.** On the fresh set, auditing without the T4 model gave T4 recall 38.7% and triage recall 89.6%. With the model, which is now the default, they are 83.9% and 94.4%, the same as `make run`.
+- **Bad records:** each of the four reported crashes (10**400 amount, year-1 timestamp at +14:00, lone-surrogate call_id, invalid UTF-8) now gives one ESCALATE result while the rest of the batch is audited.
+- **Long turns:** a 690 KB turn went from 36 s to 1.1 s (including process start-up); time is now linear in turn length.
+- **Throughput** in the `make run` benchmark fell from about 2,040 to about 1,780 calls/s, from masking evidence in every finding (benchmark noise is about ±10%).
+
+## Whole-batch scale (`make bench-batch`)
+
+100,000 calls audited in **one batch** (Docker on the laptop below, T4 model on, fleet checks included):
+
+| Measure | Value |
+|---|---|
+| Wall time | 50.7 s (1,972 calls/s) |
+| Input size | 193 MB of JSONL |
+| Peak RSS | 524 MB (372 MB before the audit started: input lines, model, interpreter; +152 MB during the audit) |
+
+**1M calls in one batch (extrapolated linearly, not measured):** about 8.5 minutes and roughly 4-5 GB peak memory, because every input line and every result is held in memory for the fleet checks. That is the 10x bottleneck. The remedy is to stream records and results, and keep only idempotency keys and call ids (a few bytes per call) for the cross-call checks, or move them to a shared store.
+
+Environment for all timings: Docker 29.10.1 (8 GB, 12 vCPU) on an i5-12450H laptop, Windows 11; Python 3.12.15.
+
+`make run-clean` with the build cache emptied and the base image deleted first: **101 s** at commit `93a5c01` (39 s of it downloading the base image). Later commits change only documentation, which is not part of the image.

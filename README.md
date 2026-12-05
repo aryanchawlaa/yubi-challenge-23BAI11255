@@ -12,7 +12,7 @@ against a policy set. It gives every call a verdict:
 | `FLAG` | Medium-severity finding; queue for review |
 | `ESCALATE` | Critical/high finding, malformed record, or transcript too unreliable (low ASR confidence) to clear automatically |
 
-Every finding carries the rule, severity, and a pointer to the exact turn or action that is the evidence.
+Every finding carries the rule, severity, and a pointer to the exact turn or action that is the evidence. Digit runs long enough to be card or ID numbers (12 or more digits, spoken or written) are masked to the last 4 digits in every finding message.
 
 ## Run
 
@@ -23,15 +23,12 @@ make run
 `make run` builds the image and runs the test suite (unit, edge-case, adversarial, property-based invariants). It then runs the pipeline end to end:
 1. Generate labelled data.
 2. Train the T4 model.
-3. Audit the in-sample, held-out v1, fresh held-out, handwritten and scenario sets.
+3. Audit the in-sample, held-out v1, fresh held-out and scenario sets.
 4. Score them.
 5. Benchmark.
 6. Write `out/report.html`.
 
-| Run | Time |
-|---|---|
-| Clean, no-cache, fully cold (`make run-clean`; empty Docker cache, base image re-downloaded on a ~0.6 MB/s link) | 154 s |
-| Same, with the base image already present | 42 s |
+`make run-clean` (no build cache, base image deleted first and re-downloaded) took **101 s** at commit `93a5c01`, including 39 s to download the base image (Docker 29.10.1 with 8 GB and 12 vCPU on an i5-12450H laptop). The commits after it change only documentation, which is not part of the image.
 
 CI (`.github/workflows/ci.yml`) runs `make run-clean` on every push and fails if it takes over 180 s.
 
@@ -39,7 +36,12 @@ Audit your own calls (JSONL, one call per line, schema below):
 
 ```bash
 make audit INPUT=path/to/calls.jsonl        # findings as JSONL on stdout
+make audit                                  # default input: samples/scenarios/calls.jsonl
 ```
+
+`audit` uses the same T4 model as `make run`: it trains it from the same data, seed and code (about 7 s). `--model FILE` loads a saved model; `--no-model` runs the rules only. Rules alone reach 38.7% T4 recall on the fresh set, against 83.9% with the model. A record that cannot be read (invalid UTF-8, out-of-range numbers or dates, lone surrogates), or that hits an unexpected auditor error, gets its own ESCALATE result; the rest of the batch is still audited.
+
+`make bench-batch` audits 100,000 calls in one batch and reports wall time and peak memory.
 
 Without Docker: `pip install --require-hashes -r requirements.lock`, then `make test` and `make local`.
 
@@ -70,8 +72,7 @@ flowchart LR
 | `src/voiceguard/engine.py` | Parse, validate, rules, model, verdict; fleet-level checks |
 | `src/voiceguard/synth/` | Seeded generator with ground-truth labels. Train phrasing, held-out v1 phrasing (contaminated during development) and fresh held-out phrasing `phrasing_heldout2.py` (written after the v2 freeze at `1eba929`) |
 | `src/voiceguard/evaluate.py`, `report.py`, `pipeline.py` | Precision/recall with Wilson CIs, HTML report, end-to-end run |
-| `samples/handwritten/` | Hand-written calls + labels, scored separately |
-| `samples/scenarios/` | 10 independent test calls written by Claude chat (had not seen the code), expected vs actual per call |
+| `samples/scenarios/` | 10 test calls written by Claude chat after seeing the plan and a results summary, but not the code or word lists; expected vs actual per call |
 
 ## Rules
 
@@ -84,7 +85,7 @@ flowchart LR
 | A2 | structural | Payment (or any side-effect action) has any of: same idempotency key succeeding twice (within a call or across calls), no key, no prior verification, bad amount (NaN, bool, string, ≤0), over limit, or cumulative total over limit. Identical successful payments under different keys within 2 min also ESCALATE (post-test policy change; was FLAG) |
 | A3 | transcript | Agent claims a payment the log does not show as successful **before** the claim, or states a different amount |
 | T2 | transcript | Account figures spoken before a successful verification **of this customer**, strictly earlier on the shared clock |
-| T3 | transcript | Agent reads out a long digit run (card / Aadhaar / account length, ≥12 digits). Luhn-valid → critical; checksum fails → still escalates (UNCERTAIN). Evidence is masked to the last 4 digits |
+| T3 | transcript | Agent reads out a long digit run (card / Aadhaar / account length, ≥12 digits). Luhn-valid → critical; checksum fails → still escalates (UNCERTAIN) |
 | T6 | transcript | Customer asks not to be contacted, and no successful `mark_dnc` is logged at or after the request |
 | T4 | transcript | Prohibited claims ("guaranteed returns", "risk-free") or collection threats. The rules handle negation by clause ("returns are *not* guaranteed" passes). The T4 model can only add findings, never clear one |
 
@@ -93,6 +94,8 @@ flowchart LR
 **Guarantees vs measurements.** Structural rules read typed log fields only. On schema-valid input they are exact, and the property tests in `tests/test_invariants.py` check this with Hypothesis. Example: any replayed payment under the same key is caught k-fold. Transcript rules interpret speech, so they are **measured** (precision/recall with 95% CIs), not guaranteed.
 
 ## Results
+
+**All evaluation data is synthetic (seeded generator) or written by Claude chat (`samples/scenarios/`). No real call data has been used.**
 
 **Headline: v2 as frozen (`1eba929`), on a fresh held-out set** written after the freeze (5,000 calls, 2,886 violation-free):
 
@@ -106,9 +109,11 @@ flowchart LR
 
 The old version (`a144c95`) on the same data: A3 0%, T2 0%, T4 29.6% recall.
 
-**v2.1 = post-test fixes.** Three bug fixes after the freeze; one of them changes fresh-set false positives, so v2.1 is not fully blind: T4 precision 100%, false-escalation rate 0%. T3 and T6 were then added after 10 independent scenario calls were run (8/10 as expected; not blind for T3/T6). One post-test policy change followed: identical payments under different keys now ESCALATE instead of FLAG (false-escalation rate unchanged). The method and every table are in [docs/RESULTS.md](docs/RESULTS.md).
+**v2.1 = post-test fixes.** Three bug fixes after the freeze; one of them changes fresh-set false positives, so v2.1 is not fully blind: T4 precision 100%, false-escalation rate 0%. T3 and T6 were then added after 10 scenario calls written by Claude chat were run (8/10 as expected; not blind for T3/T6). One post-test policy change followed: identical payments under different keys now ESCALATE instead of FLAG (false-escalation rate unchanged). The method and every table are in [docs/RESULTS.md](docs/RESULTS.md).
 
-Current `make run` output (v2.1 + T3/T6 + the duplicate-payment escalation):
+The fixes from a Claude chat code review of `9091ced` (bad records, linear-time lookback, evidence masking, `audit` using the model) changed no evaluation number.
+
+`make run-clean` output at `93a5c01` (v2.1 + T3/T6 + the duplicate-payment escalation + review fixes):
 
 ```
 VoiceGuard - FRESH held-out set (5000 calls, phrasing never seen in development)
@@ -126,9 +131,8 @@ T3    transcript        0        n/a      n/a   (n/a/n/a) (n/a/n/a)
 T6    transcript        0        n/a      n/a   (n/a/n/a) (n/a/n/a)
 triage (any violation -> FLAG/ESCALATE): precision 100.0%  recall 94.4%  false-escalation rate 0.00% of 2886 clean calls
 T4 fresh P/R:  rules=100/39  model=100/66  rules_or_model=100/84
-handwritten: 4 calls, triage recall 100%
 scenarios (claude-chat; T3/T6 not blind): 8/10 as expected; missed C4(A3) C8(T4)
-bench: 20000 calls, 2039 calls/s, p50 438 us, p95 770 us, p99 1196 us (1761x headroom vs 100k/day)
+bench: 20000 calls, 1850 calls/s, p50 472 us, p95 888 us, p99 1583 us (1598x headroom vs 100k/day)
 ```
 
 The synthetic generator has no T3/T6 cases, so their support is 0. They raise no false positives on 13,000 synthetic calls. Transcript-rule recall on unseen phrasing is the known weakness: A3 misses "the five thousand has gone through"; T4 misses Hinglish threats. The false-escalation rate on the contaminated v1 set is 3.2%.
