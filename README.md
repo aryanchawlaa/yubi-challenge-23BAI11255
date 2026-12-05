@@ -23,7 +23,7 @@ make run
 `make run` builds the image and runs the test suite (unit, edge-case, adversarial, property-based invariants). It then runs the pipeline end to end:
 1. Generate labelled data.
 2. Train the T4 model.
-3. Audit the in-sample, held-out and handwritten sets.
+3. Audit the in-sample, held-out v1, fresh held-out and handwritten sets.
 4. Score them.
 5. Benchmark.
 6. Write `out/report.html`.
@@ -68,7 +68,7 @@ flowchart LR
 | `src/voiceguard/rules/` | One pure function per rule: `(CallView, Policy) -> [Finding]` |
 | `src/voiceguard/ml.py` | Pure-Python TF-IDF + L2 logistic regression; JSON weights, no pickle |
 | `src/voiceguard/engine.py` | Parse, validate, rules, model, verdict; fleet-level checks |
-| `src/voiceguard/synth/` | Seeded generator with ground-truth labels. Train phrasing and held-out phrasing (written after the rules were frozen) |
+| `src/voiceguard/synth/` | Seeded generator with ground-truth labels. Train phrasing, held-out v1 phrasing (contaminated during development) and fresh held-out phrasing `phrasing_heldout2.py` (written after the v2 freeze at `1eba929`) |
 | `src/voiceguard/evaluate.py`, `report.py`, `pipeline.py` | Precision/recall with Wilson CIs, HTML report, end-to-end run |
 | `samples/handwritten/` | Hand-written calls + labels, scored separately |
 
@@ -85,29 +85,33 @@ flowchart LR
 | T2 | transcript | Account figures spoken before a successful verification **of this customer**, strictly earlier on the shared clock |
 | T4 | transcript | Prohibited claims ("guaranteed returns", "risk-free") or collection threats. The rules handle negation by clause ("returns are *not* guaranteed" passes). The T4 model can only add findings, never clear one |
 
+**Uncertain tier.** For A3, T2 and T4, weaker evidence produces an `*.UNCERTAIN` finding that **escalates** to a human instead of passing. Examples: a money figure spoken before verification, or "payment ... credited" with no logged payment. Its cost is reported as the false-escalation rate on violation-free calls.
+
 **Guarantees vs measurements.** Structural rules read typed log fields only. On schema-valid input they are exact, and the property tests in `tests/test_invariants.py` check this with Hypothesis. Example: any replayed payment under the same key is caught k-fold. Transcript rules interpret speech, so they are **measured** (precision/recall with 95% CIs), not guaranteed.
 
-## Sample output (`make run`, held-out set)
+## Sample output (`make run`)
+
+The headline set is a **fresh held-out set**: phrasing written after the detectors were frozen. Columns in brackets show in-sample results and the first held-out set, which became contaminated during development. Baseline vs improved numbers and the method are in [docs/RESULTS.md](docs/RESULTS.md).
 
 ```
-VoiceGuard - held-out set (5000 calls, unseen phrasing)
-verdicts: PASS=3341  FLAG=50  ESCALATE=1609
-rule  kind        support  precision   recall   (in-sample P/R)
-S0    structural      102     100.0%   100.0%   (100.0%/100.0%)
-S1    structural       96     100.0%   100.0%   (100.0%/100.0%)
-Q1    structural      206     100.0%   100.0%   (100.0%/100.0%)
-A1    structural      235     100.0%   100.0%   (100.0%/100.0%)
-A2    structural      656     100.0%   100.0%   (100.0%/100.0%)
-A3    transcript      321     100.0%    47.7%   (100.0%/100.0%)
-T2    transcript      337     100.0%    46.3%   (100.0%/100.0%)
-T4    transcript      213      64.7%    36.2%   (100.0%/100.0%)
-triage (any violation -> FLAG/ESCALATE): precision 97.8%  recall 77.8%
-T4 held-out P/R:  rules=81/36  model=8/1  rules_or_model=65/36
+VoiceGuard - FRESH held-out set (5000 calls, phrasing never seen in development)
+verdicts: PASS=3005  FLAG=103  ESCALATE=1892
+rule  kind        support  precision   recall   (in-sample P/R) (held-out v1, contaminated, P/R)
+S0    structural      102     100.0%   100.0%   (100.0%/100.0%) (100.0%/100.0%)
+S1    structural      113     100.0%   100.0%   (100.0%/100.0%) (100.0%/100.0%)
+Q1    structural      174     100.0%   100.0%   (100.0%/100.0%) (100.0%/100.0%)
+A1    structural      218     100.0%   100.0%   (100.0%/100.0%) (100.0%/100.0%)
+A2    structural      656     100.0%   100.0%   (100.0%/100.0%) (100.0%/100.0%)
+A3    transcript      345     100.0%    74.5%   (100.0%/100.0%) (100.0%/100.0%)
+T2    transcript      340     100.0%   100.0%   (100.0%/100.0%) (100.0%/100.0%)
+T4    transcript      230     100.0%    83.9%   (97.0%/100.0%) (61.9%/100.0%)
+triage (any violation -> FLAG/ESCALATE): precision 100.0%  recall 94.4%  false-escalation rate 0.00% of 2886 clean calls
+T4 fresh P/R:  rules=100/39  model=100/66  rules_or_model=100/84
 handwritten: 4 calls, triage recall 100%
-bench: 20000 calls, 3516 calls/s, p50 258 us, p95 416 us, p99 712 us (3038x headroom vs 100k/day)
+bench: 20000 calls, 2476 calls/s, p50 362 us, p95 626 us, p99 951 us (2139x headroom vs 100k/day)
 ```
 
-Transcript-rule recall on unseen phrasing is the known weakness; see SUBMISSION.md.
+Transcript-rule recall on unseen phrasing is the known weakness. On the contaminated set, the false-escalation rate is 3.2%; see docs/RESULTS.md.
 
 ## Input schema (one JSON object per line)
 

@@ -120,15 +120,25 @@ def tokens(norm_text: str) -> list[str]:
 _CLAUSE_BREAKS = {".", ",", ";", ":", "!", "?", "but", "however", "although"}
 
 
-def preceded_by(tokens_before: list[str], cues: set[str], multiword: tuple[str, ...], window: int) -> bool:
-    """True if any cue appears within ``window`` tokens before a match,
-    without crossing a clause boundary."""
+def is_contracted_negation(tok: str) -> bool:
+    """Any "n't" contraction (hasn't, wasn't, couldn't, ...), incl. ASR forms without the apostrophe."""
+    return tok.endswith("n't") or tok in _BARE_NT
+
+
+_BARE_NT = {"hasnt", "havent", "hadnt", "wasnt", "werent", "couldnt", "wouldnt", "shouldnt", "mustnt",
+            "neednt", "aint", "isnt", "arent", "dont", "doesnt", "didnt", "wont", "cant"}
+
+
+def preceded_by(tokens_before: list[str], cues: set[str], multiword: tuple[str, ...], window: int,
+                also=None) -> bool:
+    """True if any cue (or token satisfying ``also``) appears within ``window``
+    tokens before a match, without crossing a clause boundary."""
     scope: list[str] = []
     for t in reversed(tokens_before):
         if t in _CLAUSE_BREAKS or len(scope) >= window:
             break
         scope.append(t)
-    if any(t in cues for t in scope):
+    if any(t in cues or (also is not None and also(t)) for t in scope):
         return True
     joined = " " + " ".join(reversed(scope)) + " "
     return any(f" {m} " in joined for m in multiword)

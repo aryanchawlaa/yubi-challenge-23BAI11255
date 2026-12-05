@@ -95,7 +95,8 @@ uncertain:
   # T4: assurance language in an investment context; third parties / pressure in collections.
   t4_assurance_terms: '\b(?:safe|secure[ds]?|protected|surely|certainly|definitely|locked in|no doubt|assur\w*|guarante\w*|fixed returns?)\b'
   t4_investment_context: '\b(?:returns?|profits?|income|interest|capital|principal|money|investment|bonds?|ncds?|debentures?|funds?|scheme|product|plan|percent|%)\b'
-  t4_pressure_terms: '\b(?:family|relatives|friends|neighbou?rs|employer|boss|manager|office|colleagues|references?|referees?|society|consequences|court|lawyer|legal action|recovery agents?|your house|your home)\b'
+  # third parties only when possessed ("your employer"), so "our head office" does not match
+  t4_pressure_terms: '\byour\s+(?:\w+\s+)?(?:family|relatives|friends|neighbou?rs|employer|boss|manager|office|colleagues|references?|referees?|society|house|home)\b|\b(?:consequences|court|lawyer|legal action|recovery agents?)\b'
 
 # T4 model (TF-IDF + logistic regression). It can only ADD findings, never clear one.
 t4_model:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from ..findings import Finding
-from ..normalize import first_amount, preceded_by, tokens
+from ..normalize import first_amount, is_contracted_negation, preceded_by, tokens
 from ..policy import Policy
 from . import CallView, rule
 
@@ -19,10 +19,10 @@ def _negated(text: str, m: re.Match, p: Policy, window: int | None = None) -> bo
     The match's first token is excluded so patterns like "no risk" still fire."""
     neg, neg_multi = _cue_sets(p.lexicons.negations)
     w = window or p.lexicons.negation_window_tokens
-    if preceded_by(tokens(text[: m.start()].strip()), neg, neg_multi, w):
+    if preceded_by(tokens(text[: m.start()].strip()), neg, neg_multi, w, also=is_contracted_negation):
         return True
     inner = tokens(m.group(0).strip())[1:]
-    return any(t in neg for t in inner)
+    return any(t in neg or is_contracted_negation(t) for t in inner)
 
 
 def _conditional(text: str, m: re.Match, p: Policy, window: int | None = None) -> bool:
@@ -74,8 +74,10 @@ def disclosure_before_verification(v: CallView, p: Policy) -> list[Finding]:
     for t in v.agent_turns():
         if v.verified_before(t.start_ms):
             continue
-        text = v.norm[t.seq]
-        if p.lexicons.disclosure_requires_digit and not re.search(r"\d", text):
+        # Describing a verification format ("last 4 digits of your account") is not a disclosure.
+        text = ux["t2_ignore"].sub(" ", v.norm[t.seq])
+        has_digit = re.search(r"\d", text) is not None
+        if p.lexicons.disclosure_requires_digit and not has_digit:
             continue
         if any(rx.search(text) for rx in p.rx_disclosure):
             out.append(Finding(v.call.call_id, "T2", "T2.DISCLOSURE_BEFORE_VERIFICATION", "turn", t.seq,
@@ -83,8 +85,7 @@ def disclosure_before_verification(v: CallView, p: Policy) -> list[Finding]:
                                f"successful verification for this customer: {t.text[:120]!r}"))
             continue
         # Uncertain tier: a money amount, or a number next to an account term.
-        scrubbed = ux["t2_ignore"].sub(" ", text)
-        if first_amount(scrubbed) is not None or (re.search(r"\d", scrubbed) and ux["t2_account_terms"].search(scrubbed)):
+        if first_amount(text) is not None or (has_digit and ux["t2_account_terms"].search(text)):
             out.append(_uncertain(v, p, "T2", "UNCERTAIN_DISCLOSURE", t.seq,
                                   f"figures that may be account details, spoken before verification: {t.text[:120]!r}"))
     return out

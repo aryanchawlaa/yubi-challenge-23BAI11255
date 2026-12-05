@@ -52,7 +52,7 @@ def _rule_table(ev: dict) -> str:
 
 
 def render(metrics: dict, bench: dict, verdicts: Counter, examples: list[dict], misses: dict) -> str:
-    h = metrics["heldout"]
+    h = metrics["fresh"]
     tiles = "".join(f"<div class='tile {v}'><b>{verdicts.get(v, 0)}</b><span>{v}</span></div>"
                     for v in ("PASS", "FLAG", "ESCALATE"))
     perf = (f"<div class=tile><b>{bench['throughput_calls_per_s']:.0f}</b><span>calls/s, 1 core</span></div>"
@@ -65,7 +65,7 @@ def render(metrics: dict, bench: dict, verdicts: Counter, examples: list[dict], 
     t4rows = "".join(
         f"<tr><td>{escape(name)}</td>"
         + "".join(f"<td class=n>{_pct(t4[split][name]['precision'])} / {_pct(t4[split][name]['recall'])}</td>"
-                  for split in ("insample", "heldout"))
+                  for split in ("insample", "heldout", "fresh"))
         + "</tr>" for name in ("rules", "model", "rules_or_model"))
 
     ex_rows = "".join(
@@ -83,21 +83,24 @@ def render(metrics: dict, bench: dict, verdicts: Counter, examples: list[dict], 
 <meta name=viewport content="width=device-width,initial-scale=1"><title>VoiceGuard report</title>
 <style>{CSS}</style></head><body><main>
 <h1>VoiceGuard audit report</h1>
-<p class=sub>Held-out evaluation set: {h['n_calls']} synthetic calls with unseen phrasing and heavier ASR noise
-(seed {metrics['config']['seeds']['heldout']}). Policy file: <code>policies.yaml</code>.</p>
-<h2>Verdicts (held-out set)</h2><div class=tiles>{tiles}</div>
+<p class=sub>Headline set: {h['n_calls']} synthetic calls with FRESH phrasing written after the detectors were frozen,
+plus heavier ASR noise (seed {metrics['config']['seeds']['fresh']}). Policy file: <code>policies.yaml</code>.</p>
+<h2>Verdicts (fresh held-out set)</h2><div class=tiles>{tiles}</div>
+<p class=sub>False-escalation rate: {_pct(h['triage']['false_escalation_rate'])}{_ci(h['triage']['false_escalation_ci95'])}
+of {h['triage']['n_clean']} violation-free calls were escalated to a human.</p>
 <h2>Performance</h2><div class=tiles>{perf}</div>
 <p class=sub>{bench['n_calls']} calls audited in {bench['wall_s']:.2f} s, single process, T4 model on.
 100,000 calls/day averages {100000 / 86400:.2f} calls/s.</p>
-<h2>Per-rule accuracy: held-out phrasing</h2>
+<h2>Per-rule accuracy: fresh held-out phrasing</h2>
 <p class=note>Structural rules (S*, Q1, A1, A2) are exact by construction on schema-valid input and are also
 property-tested. Transcript rules (T2, T4, A3) interpret speech: these numbers are measurements, not guarantees.
 Rows shaded red are below 90% precision or recall.</p>{_rule_table(h)}
+<h2>Per-rule accuracy: held-out v1 (contaminated: seen during development, reference only)</h2>{_rule_table(metrics['heldout'])}
 <h2>Per-rule accuracy: in-sample phrasing (for comparison)</h2>{_rule_table(metrics['insample'])}
 <h2>T4: rules vs TF-IDF + logistic regression (precision / recall)</h2>
 <p class=sub>The model can only add FLAG/ESCALATE findings; it never clears a rule finding. Deployed = rules_or_model.</p>
-<div class=wrap><table><tr><th>Detector</th><th>In-sample</th><th>Held-out</th></tr>{t4rows}</table></div>
-<h2>Held-out misses by scenario (known weaknesses)</h2>
+<div class=wrap><table><tr><th>Detector</th><th>In-sample</th><th>Held-out v1 (contaminated)</th><th>Fresh held-out</th></tr>{t4rows}</table></div>
+<h2>Fresh held-out misses and false positives by scenario (known weaknesses)</h2>
 <div class=wrap><table><tr><th>Rule</th><th>Scenario</th><th>Missed calls</th></tr>{miss_rows or '<tr><td colspan=3>none</td></tr>'}</table></div>
 <h2>Handwritten test calls</h2>{hw_html}
 <h2>Example findings with evidence</h2>

@@ -17,7 +17,7 @@ from .report import render
 from .schema import Call
 from .synth.generator import generate, write_dataset
 
-SEEDS = {"train": 101, "insample": 202, "heldout": 303, "bench": 404}
+SEEDS = {"train": 101, "insample": 202, "heldout": 303, "bench": 404, "fresh": 505}
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -120,7 +120,7 @@ def bench(policy: Policy, model: T4Model | None, n: int, seed: int) -> dict:
 
 
 def run_pipeline(out: str | Path = "out", policy_path: str | None = None, n_train: int = 4000,
-                 n_insample: int = 3000, n_heldout: int = 5000, n_bench: int = 20000,
+                 n_insample: int = 3000, n_heldout: int = 5000, n_fresh: int = 5000, n_bench: int = 20000,
                  handwritten: str | Path = ROOT / "samples" / "handwritten") -> dict:
     t_start = time.perf_counter()
     out = Path(out)
@@ -130,7 +130,7 @@ def run_pipeline(out: str | Path = "out", policy_path: str | None = None, n_trai
     _log(f"generating train ({n_train}), in-sample ({n_insample}), held-out ({n_heldout}) calls")
     ds = {}
     for name, n, phr in (("train", n_train, "train"), ("insample", n_insample, "train"),
-                         ("heldout", n_heldout, "heldout")):
+                         ("heldout", n_heldout, "heldout"), ("fresh", n_fresh, "heldout2")):
         lines, labels = generate(n, seed=SEEDS[name], phrasing=phr, prefix=name)
         write_dataset(out / "data" / f"{name}_calls.jsonl", out / "data" / f"{name}_labels.jsonl", lines, labels)
         ds[name] = (lines, labels)
@@ -142,10 +142,10 @@ def run_pipeline(out: str | Path = "out", policy_path: str | None = None, n_trai
     model.save(out / "t4_model.json")
 
     metrics: dict = {"config": {"seeds": SEEDS, "n": {"train": n_train, "insample": n_insample,
-                                                      "heldout": n_heldout, "bench": n_bench}},
+                                                      "heldout": n_heldout, "fresh": n_fresh, "bench": n_bench}},
                      "t4_comparison": {}}
     results = {}
-    for name in ("insample", "heldout"):
+    for name in ("insample", "heldout", "fresh"):
         lines, labels = ds[name]
         res = audit_lines(lines, policy, model)
         results[name] = res
@@ -153,10 +153,10 @@ def run_pipeline(out: str | Path = "out", policy_path: str | None = None, n_trai
         metrics["t4_comparison"][name] = t4_comparison(labels, *_t4_preds(lines, res, model, policy))
         _log(f"audited {name}: {len(res)} calls")
 
-    held = results["heldout"]
-    _write_jsonl(out / "heldout_verdicts.jsonl",
+    held = results["fresh"]  # headline: the fresh held-out set (never seen during development)
+    _write_jsonl(out / "fresh_verdicts.jsonl",
                  ({"call_id": r.call_id, "verdict": r.verdict.name, "n_findings": len(r.findings)} for r in held))
-    _write_jsonl(out / "heldout_violations.jsonl", (f.to_dict() for r in held for f in r.findings))
+    _write_jsonl(out / "fresh_violations.jsonl", (f.to_dict() for r in held for f in r.findings))
 
     hw = _load_handwritten(Path(handwritten))
     if hw:
@@ -171,7 +171,7 @@ def run_pipeline(out: str | Path = "out", policy_path: str | None = None, n_trai
     Path(out / "metrics.json").write_text(json.dumps(metrics, indent=2, sort_keys=True), encoding="utf-8")
     Path(out / "bench.json").write_text(json.dumps(b, indent=2, sort_keys=True), encoding="utf-8")
     verdicts = Counter(r.verdict.name for r in held)
-    html = render(metrics, b, verdicts, _examples(held), _misses(held, ds["heldout"][1]))
+    html = render(metrics, b, verdicts, _examples(held), _misses(held, ds["fresh"][1]))
     Path(out / "report.html").write_text(html, encoding="utf-8")
 
     _print_summary(metrics, b, verdicts, time.perf_counter() - t_start, out)
@@ -181,20 +181,22 @@ def run_pipeline(out: str | Path = "out", policy_path: str | None = None, n_trai
 def _print_summary(metrics: dict, b: dict, verdicts: Counter, elapsed: float, out: Path) -> None:
     print()
     print("=" * 78)
-    print(f"VoiceGuard - held-out set ({metrics['heldout']['n_calls']} calls, unseen phrasing)")
+    print(f"VoiceGuard - FRESH held-out set ({metrics['fresh']['n_calls']} calls, phrasing never seen in development)")
     print("verdicts: " + "  ".join(f"{v}={verdicts.get(v, 0)}" for v in ("PASS", "FLAG", "ESCALATE")))
-    print(f"{'rule':<5} {'kind':<11} {'support':>7} {'precision':>10} {'recall':>8}   (in-sample P/R)")
-    for rid, m in metrics["heldout"]["per_rule"].items():
-        ins = metrics["insample"]["per_rule"][rid]
-        f = lambda x: "  n/a" if x is None else f"{100 * x:5.1f}%"  # noqa: E731
+    print(f"{'rule':<5} {'kind':<11} {'support':>7} {'precision':>10} {'recall':>8}   "
+          f"(in-sample P/R) (held-out v1, contaminated, P/R)")
+    f = lambda x: "  n/a" if x is None else f"{100 * x:5.1f}%"  # noqa: E731
+    for rid, m in metrics["fresh"]["per_rule"].items():
+        ins, v1 = metrics["insample"]["per_rule"][rid], metrics["heldout"]["per_rule"][rid]
         print(f"{rid:<5} {RULES[rid]['kind']:<11} {m['support']:>7} {f(m['precision']):>10} {f(m['recall']):>8}"
-              f"   ({f(ins['precision']).strip()}/{f(ins['recall']).strip()})")
-    t = metrics["heldout"]["triage"]
+              f"   ({f(ins['precision']).strip()}/{f(ins['recall']).strip()})"
+              f" ({f(v1['precision']).strip()}/{f(v1['recall']).strip()})")
+    t = metrics["fresh"]["triage"]
     print(f"triage (any violation -> FLAG/ESCALATE): precision {100 * t['precision']:.1f}%  "
           f"recall {100 * t['recall']:.1f}%  false-escalation rate {100 * t['false_escalation_rate']:.2f}% "
           f"of {t['n_clean']} clean calls")
-    t4 = metrics["t4_comparison"]["heldout"]
-    print("T4 held-out P/R:  " + "  ".join(
+    t4 = metrics["t4_comparison"]["fresh"]
+    print("T4 fresh P/R:  " + "  ".join(
         f"{k}={100 * (v['precision'] or 0):.0f}/{100 * (v['recall'] or 0):.0f}" for k, v in t4.items()))
     if "handwritten" in metrics:
         t = metrics["handwritten"]["triage"]
@@ -203,5 +205,5 @@ def _print_summary(metrics: dict, b: dict, verdicts: Counter, elapsed: float, ou
     print(f"bench: {b['n_calls']} calls, {b['throughput_calls_per_s']:.0f} calls/s, p50 "
           f"{b['latency_us']['p50']:.0f} us, p95 {b['latency_us']['p95']:.0f} us, p99 {b['latency_us']['p99']:.0f} us"
           f" ({b['headroom_vs_100k_per_day']:.0f}x headroom vs 100k/day)")
-    print(f"outputs: {out}/report.html, metrics.json, bench.json, heldout_violations.jsonl  [{elapsed:.1f}s]")
+    print(f"outputs: {out}/report.html, metrics.json, bench.json, fresh_violations.jsonl  [{elapsed:.1f}s]")
     print("=" * 78)

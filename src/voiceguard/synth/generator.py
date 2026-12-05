@@ -63,6 +63,10 @@ def _load_phrasing(name: str) -> ModuleType:
         from . import phrasing_heldout  # written after rules were frozen
 
         return phrasing_heldout
+    if name == "heldout2":
+        from . import phrasing_heldout2  # fresh set, written after detectors v2 were frozen
+
+        return phrasing_heldout2
     raise ValueError(f"unknown phrasing {name!r}")
 
 
@@ -130,7 +134,7 @@ class Generator:
         self.rng = random.Random(seed)
         self.ph = _load_phrasing(phrasing)
         # Probability that an utterance is passed through ASR-style noise.
-        self.noise = noise if noise is not None else (0.3 if phrasing == "train" else 0.6)
+        self.noise = noise if noise is not None else (0.3 if phrasing == "train" else 0.6)  # held-out sets: heavier
 
     # ----------------------------------------------------------- text helpers
     def pick(self, options: list[str], **kw) -> str:
