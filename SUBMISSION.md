@@ -67,7 +67,7 @@ CLI plus static `out/report.html`: verdicts, precision/recall with CIs, latency,
 - Scenario calls (Claude chat; saw plan, not code): 6/10, then 8/10 with T3/T6 (not blind).
 - Post-test: duplicate payments under new keys ESCALATE (false escalations unchanged).
 - Per call: p50 0.47 ms, p99 1.6 ms. 100,000 calls in one batch: 50.7 s, peak RSS 524 MB.
-- `make run-clean`, base image re-downloaded: 101 s at commit `93a5c01`.
+- `make run-clean`, base image re-downloaded: 101 s at commit `130607b`.
 
 Method and all changes: `docs/RESULTS.md`.
 
@@ -77,7 +77,7 @@ Method and all changes: `docs/RESULTS.md`.
 **At 10× (1M calls/day):** one batch would take ~8.5 min and ~4-5 GB (extrapolated), because inputs and results stay in memory for fleet checks. Remedy: stream records to stateless workers partitioned by customer; idempotency keys in Redis with a TTL. Not built: T1 AI disclosure, T5 human handoff.
 
 ## 8. AI Assistance Audit Log
-**Tools:** Claude chat (problem choice, plan review, scenario calls, code review); Claude Code with Claude Opus 5.5 (code, tests, docs). 24 logged mistakes: `docs/AI_LOG.md`.
+**Tools:** Claude chat (problem choice, plan review, scenario calls, code review); Claude Code with Claude Opus 5.5 (code, tests, docs). 25 logged mistakes: `docs/AI_LOG.md`.
 
 **Calibration bug.** Balanced class weights (173 positives vs ~27k negatives) inflated T4 probabilities ~150×: precision 15%. Fixed: unweighted fit, CV threshold.
 

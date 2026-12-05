@@ -28,7 +28,7 @@ make run
 5. Benchmark.
 6. Write `out/report.html`.
 
-`make run-clean` (no build cache, base image deleted first and re-downloaded) took **101 s** at commit `93a5c01`, including 39 s to download the base image (Docker 29.10.1 with 8 GB and 12 vCPU on an i5-12450H laptop). The commits after it change only documentation, which is not part of the image.
+`make run-clean` (no build cache, base image deleted first and re-downloaded) took **101 s** at commit `130607b`, including 40 s to download the base image (Docker 29.10.1 with 8 GB and 12 vCPU on an i5-12450H laptop). The commits after it change only documentation, which is not part of the image.
 
 CI (`.github/workflows/ci.yml`) runs `make run-clean` on every push and fails if it takes over 180 s.
 
@@ -111,9 +111,9 @@ The old version (`a144c95`) on the same data: A3 0%, T2 0%, T4 29.6% recall.
 
 **v2.1 = post-test fixes.** Three bug fixes after the freeze; one of them changes fresh-set false positives, so v2.1 is not fully blind: T4 precision 100%, false-escalation rate 0%. T3 and T6 were then added after 10 scenario calls written by Claude chat were run (8/10 as expected; not blind for T3/T6). One post-test policy change followed: identical payments under different keys now ESCALATE instead of FLAG (false-escalation rate unchanged). The method and every table are in [docs/RESULTS.md](docs/RESULTS.md).
 
-The fixes from a Claude chat code review of `9091ced` (bad records, linear-time lookback, evidence masking, `audit` using the model) changed no evaluation number.
+The fixes from a Claude chat code review of `9091ced` (bad records, linear-time lookback, evidence masking, `audit` using the model) and the removal of two more quadratic paths found in a re-check of `6c28bb8` changed no evaluation number.
 
-`make run-clean` output at `93a5c01` (v2.1 + T3/T6 + the duplicate-payment escalation + review fixes):
+`make run-clean` output at `130607b` (v2.1 + T3/T6 + the duplicate-payment escalation + review fixes):
 
 ```
 VoiceGuard - FRESH held-out set (5000 calls, phrasing never seen in development)
@@ -132,7 +132,7 @@ T6    transcript        0        n/a      n/a   (n/a/n/a) (n/a/n/a)
 triage (any violation -> FLAG/ESCALATE): precision 100.0%  recall 94.4%  false-escalation rate 0.00% of 2886 clean calls
 T4 fresh P/R:  rules=100/39  model=100/66  rules_or_model=100/84
 scenarios (claude-chat; T3/T6 not blind): 8/10 as expected; missed C4(A3) C8(T4)
-bench: 20000 calls, 1850 calls/s, p50 472 us, p95 888 us, p99 1583 us (1598x headroom vs 100k/day)
+bench: 20000 calls, 1981 calls/s, p50 464 us, p95 753 us, p99 1146 us (1712x headroom vs 100k/day)
 ```
 
 The synthetic generator has no T3/T6 cases, so their support is 0. They raise no false positives on 13,000 synthetic calls. Transcript-rule recall on unseen phrasing is the known weakness: A3 misses "the five thousand has gone through"; T4 misses Hinglish threats. The false-escalation rate on the contaminated v1 set is 3.2%.

@@ -141,4 +141,13 @@ These are robustness, performance, privacy and CLI fixes. No detection rule or l
 
 Environment for all timings: Docker 29.10.1 (8 GB, 12 vCPU) on an i5-12450H laptop, Windows 11; Python 3.12.15.
 
-`make run-clean` with the build cache emptied and the base image deleted first: **101 s** at commit `93a5c01` (39 s of it downloading the base image). Later commits change only documentation, which is not part of the image.
+## Second re-check by Claude chat (`6c28bb8`): two more quadratic paths
+
+| Path | Before | After |
+|---|---|---|
+| A2 duplicate-params compared every pair of successful payments, re-serialising params each time | 4,000 distinct-amount payments in one call: 33 s | 0.07 s |
+| Fleet check re-sorted the calls sharing an idempotency key once per call | 10,000 calls reusing one key: 53 s (5,000: 6.6 s) | 1.8 s (5,000: 1.0 s) |
+
+Findings are identical: property tests compare the new code with the old algorithms on random inputs, and `metrics.json`, all fresh-set verdicts and findings, and the scenario results are byte-identical to the run at `93a5c01`. No rule or policy changed, so **no evaluation number changed**.
+
+`make run-clean` with the build cache emptied and the base image deleted first: **101 s** at commit `130607b` (40 s of it downloading the base image). Later commits change only documentation, which is not part of the image.
